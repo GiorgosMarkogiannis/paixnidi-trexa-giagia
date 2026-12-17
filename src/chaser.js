@@ -1,13 +1,14 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CONFIG } from './config.js';
-import { Grandma, Dog } from './characters.js';
+import { Grandma, Dog, charMat } from './characters.js';
 import { GeoBuilder, damp, rand, makeShadow, canvasTexture } from './util.js';
 
+// The flying slipper: a rounded sole and its strap, smooth like the characters.
 function buildSlipper() {
-  const b = new GeoBuilder();
-  b.box(0.16, 0.05, 0.36, '#8a2335');
-  b.box(0.17, 0.09, 0.09, '#e2b45a', { y: 0.05, z: -0.09 });
-  return new THREE.Mesh(b.build(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  const b = new GeoBuilder(true);
+  b.add(new THREE.SphereGeometry(1, 16, 10), '#8a2335', { sx: 0.085, sy: 0.026, sz: 0.185 });
+  b.add(new THREE.SphereGeometry(1, 12, 8), '#e2b45a', { y: 0.035, z: -0.09, sx: 0.09, sy: 0.048, sz: 0.055 });
+  return new THREE.Mesh(b.build(), charMat);
 }
 
 export class Chaser {

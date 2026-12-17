@@ -2,8 +2,46 @@ import * as THREE from '../lib/three.module.min.js';
 import { GeoBuilder, seeded, clamp } from './util.js';
 
 // All characters face -z (the running direction). Their right side is +x.
-const charMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+// They are made of rounded shapes (spheres, capsules, turned profiles) with
+// soft shading, so they look smooth rather than blocky.
+export const charMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const part = (b) => new THREE.Mesh(b.build(), charMat);
+
+// Ellipsoid with radii r = [x, y, z] (or one number for a ball).
+function ell(b, r, color, o = {}, seg = 16) {
+  const [x, y, z] = typeof r === 'number' ? [r, r, r] : r;
+  return b.add(new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7))), color, { ...o, sx: x, sy: y, sz: z });
+}
+// Capsule along y: radius r, straight middle part len.
+function capsule(b, r, len, color, o = {}, seg = 12) {
+  return b.add(new THREE.CapsuleGeometry(r, len, 3, seg), color, o);
+}
+// Shape turned around the y axis. prof = [[radius, y], ...] from the bottom up.
+// phi0/phiLen give only a part of the way round (phi 0 = the back, PI = the front).
+function lathe(b, prof, color, o = {}, seg = 20, phi0 = 0, phiLen = Math.PI * 2) {
+  return b.add(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg, phi0, phiLen), color, o);
+}
+// A lock of fur: a drop shape hanging down (round at the top, pointed at the bottom),
+// flat against the body (thin along x).
+function lock(b, len, w, color, o = {}) {
+  const prof = [[0, -len], [w * 0.45, -len * 0.55], [w, -len * 0.15], [w * 0.8, len * 0.12], [0, len * 0.22]];
+  return lathe(b, prof, color, { sx: 0.45, ...o }, 7);
+}
+// Ring in the x-y plane (arc < 2*PI gives a part of it, starting at +x).
+function ring(b, R, tube, color, o = {}, arc = Math.PI * 2) {
+  return b.add(new THREE.TorusGeometry(R, tube, 6, 20, arc), color, o);
+}
+// Place a face feature at (x, y) on the front of a head H = { y, z, r: [rx, ry, rz] }
+// (an ellipsoid centred at (0, H.y, H.z)), turned to lie on it; out = distance off the skin.
+// Things that face -z (eyes, rings) then follow the curve of the face.
+const _n = new THREE.Vector3();
+function onFace(H, x, y, out = 0, extra = {}) {
+  const [a, b, c] = H.r;
+  const u = x / a, v = (y - H.y) / b;
+  const dz = -c * Math.sqrt(Math.max(0.0001, 1 - u * u - v * v));
+  _n.set(x / (a * a), (y - H.y) / (b * b), dz / (c * c)).normalize();
+  return { x: x + _n.x * out, y: y + _n.y * out, z: (H.z || 0) + dz + _n.z * out, rx: Math.asin(_n.y), ry: Math.atan2(-_n.x, -_n.z), order: 'YXZ', ...extra };
+}
 function pivot(x, y, z, parent) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
@@ -48,40 +86,43 @@ export class Kid {
     const spin = (this.spin = pivot(0, 0.6, 0, this.root)); // pivot at the hips
     const body = (this.body = pivot(0, 0, 0, spin));
 
-    body.add(part(new GeoBuilder()
-      .box(0.44, 0.2, 0.27, C.shorts, { y: 0.03 })
-      .box(0.5, 0.44, 0.3, C.shirt, { y: 0.34 })
-      .box(0.51, 0.06, 0.31, C.trim, { y: 0.14 })
-      .box(0.2, 0.05, 0.02, C.trim, { y: 0.53, z: -0.152 })
-      .box(0.16, 0.2, 0.012, C.trim, { y: 0.36, z: 0.152 }) // number on the back
-      .box(0.14, 0.07, 0.14, SKIN, { y: 0.58 })));
+    // Body: shorts and shirt turned around the spine, a little flatter front to back.
+    const D = 0.62;
+    const tb = new GeoBuilder(true);
+    lathe(tb, [[0, -0.1], [0.19, -0.085], [0.222, -0.03], [0.232, 0.06], [0.232, 0.14]], C.shorts, { sz: D });
+    lathe(tb, [[0.226, 0.13], [0.236, 0.22], [0.248, 0.36], [0.248, 0.45], [0.228, 0.52], [0.17, 0.57], [0.1, 0.6], [0, 0.61]], C.shirt, { sz: D }, 22);
+    ring(tb, 0.232, 0.02, C.trim, { y: 0.135, rx: Math.PI / 2, sy: D });       // hem
+    ring(tb, 0.072, 0.02, C.trim, { y: 0.588, rx: Math.PI / 2 });             // collar
+    // the number patch on the back follows the curve of the shirt
+    lathe(tb, [[0.244, 0.27], [0.2525, 0.36], [0.2525, 0.45]], C.trim, { sz: D }, 6, -0.34, 0.68);
+    capsule(tb, 0.064, 0.05, SKIN, { y: 0.62 }, 10);                           // neck
+    body.add(part(tb));
 
+    // Head: a ball with the hair as a slightly bigger ball set back over it,
+    // so the hairline follows the head on its own.
     const head = (this.head = pivot(0, 0.6, 0, body));
-    const hb = new GeoBuilder()
-      .box(0.4, 0.38, 0.36, SKIN, { y: 0.19 })
-      .box(0.05, 0.1, 0.08, SKIN, { x: -0.22, y: 0.17 })
-      .box(0.05, 0.1, 0.08, SKIN, { x: 0.22, y: 0.17 })
-      .box(0.05, 0.06, 0.05, SKIN, { y: 0.14, z: -0.195 })
-      .box(0.06, 0.075, 0.02, '#1b1b1b', { x: -0.09, y: 0.2, z: -0.185 })
-      .box(0.06, 0.075, 0.02, '#1b1b1b', { x: 0.09, y: 0.2, z: -0.185 })
-      .box(0.02, 0.02, 0.01, '#ffffff', { x: -0.075, y: 0.22, z: -0.197 })
-      .box(0.02, 0.02, 0.01, '#ffffff', { x: 0.105, y: 0.22, z: -0.197 })
-      .box(0.08, 0.02, 0.02, C.hair, { x: -0.09, y: 0.27, z: -0.185 })
-      .box(0.08, 0.02, 0.02, C.hair, { x: 0.09, y: 0.27, z: -0.185 })
-      .box(0.1, 0.025, 0.02, '#b5493f', { y: 0.08, z: -0.185 })
-      .box(0.06, 0.035, 0.012, '#f29a8a', { x: -0.15, y: 0.11, z: -0.182 })
-      .box(0.06, 0.035, 0.012, '#f29a8a', { x: 0.15, y: 0.11, z: -0.182 })
-      .box(0.43, 0.12, 0.39, C.hair, { y: 0.41 })
-      .box(0.43, 0.26, 0.07, C.hair, { y: 0.29, z: 0.165 })
-      .box(0.43, 0.07, 0.06, C.hair, { y: 0.345, z: -0.17 })
-      .box(0.04, 0.16, 0.37, C.hair, { x: -0.2, y: 0.3 })
-      .box(0.04, 0.16, 0.37, C.hair, { x: 0.2, y: 0.3 });
+    const hb = new GeoBuilder(true);
+    const H = { y: 0.2, r: [0.215, 0.205, 0.2] };
+    ell(hb, H.r, SKIN, { y: H.y }, 24);
+    ell(hb, [0.028, 0.026, 0.024], SKIN, onFace(H, 0, 0.155, 0.006), 10);                          // nose
+    ring(hb, 0.03, 0.0105, '#b5493f', onFace(H, 0, 0.112, 0.002, { rz: Math.PI }), Math.PI);       // smile
+    for (const s of [-1, 1]) {
+      ell(hb, [0.03, 0.055, 0.045], SKIN, { x: s * 0.212, y: 0.175 }, 10);                          // ears
+      ell(hb, [0.03, 0.042, 0.018], '#1b1b1b', onFace(H, s * 0.085, 0.215), 12);                    // eyes
+      ell(hb, [0.011, 0.011, 0.006], '#ffffff', onFace(H, s * 0.085 + 0.011, 0.232, 0.014), 8);
+      capsule(hb, 0.0115, 0.045, C.hair, onFace(H, s * 0.088, 0.278, 0.006, { rz: Math.PI / 2 + s * 0.12 }), 6); // brows
+      ell(hb, [0.036, 0.02, 0.01], '#f29a8a', onFace(H, s * 0.138, 0.13), 10);                      // cheeks
+    }
+    ell(hb, [0.229, 0.216, 0.216], C.hair, { y: 0.28, z: 0.035 }, 24);
+    // a fringe over the forehead and a tuft on top
+    ell(hb, [0.175, 0.048, 0.06], C.hair, { y: 0.328, z: -0.128, rx: 0.65, rz: C.long ? 0.12 : -0.06 }, 18);
+    ell(hb, [0.045, 0.075, 0.04], C.hair, { x: 0.03, y: 0.465, z: 0.03, rz: -0.5 }, 10);
     if (C.long) {
-      hb.box(0.38, 0.34, 0.06, C.hair, { y: 0.12, z: 0.19 })
-        .box(0.15, 0.32, 0.13, C.hair, { y: 0.2, z: 0.29, rx: 0.5 })
-        .box(0.12, 0.06, 0.12, '#ff3d8b', { y: 0.37, z: 0.22 })
-        .box(0.05, 0.26, 0.09, C.hair, { x: -0.215, y: 0.13, z: 0.05 })
-        .box(0.05, 0.26, 0.09, C.hair, { x: 0.215, y: 0.13, z: 0.05 });
+      ell(hb, [0.205, 0.21, 0.085], C.hair, { y: 0.12, z: 0.15 }, 18);                       // long hair at the back
+      for (const s of [-1, 1]) ell(hb, [0.05, 0.17, 0.065], C.hair, { x: s * 0.2, y: 0.1, z: 0.03, rz: s * 0.08 }, 12); // side locks
+      ell(hb, [0.075, 0.17, 0.07], C.hair, { y: 0.23, z: 0.3, rx: 0.55 }, 14);                // ponytail
+      ring(hb, 0.05, 0.022, '#ff3d8b', { y: 0.36, z: 0.24, rx: 0.95 });                       // scrunchie
+      ell(hb, [0.04, 0.025, 0.03], '#ff3d8b', { x: -0.14, y: 0.36, z: -0.12, rz: 0.5 }, 10);  // hair clip
     }
     head.add(part(hb));
     this.headTop = new THREE.Object3D();
@@ -90,10 +131,12 @@ export class Kid {
 
     const mkArm = (side) => {
       const a = pivot(side * 0.31, 0.5, 0, body);
-      a.add(part(new GeoBuilder()
-        .box(0.15, 0.17, 0.16, C.shirt, { y: -0.06 })
-        .box(0.12, 0.3, 0.12, SKIN, { y: -0.28 })
-        .box(0.13, 0.1, 0.13, SKIN, { y: -0.46 })));
+      const b = new GeoBuilder(true);
+      capsule(b, 0.072, 0.05, C.shirt, { y: -0.055 }, 12);                  // short sleeve
+      ring(b, 0.066, 0.013, C.trim, { y: -0.12, rx: Math.PI / 2 });         // its white edge
+      capsule(b, 0.054, 0.26, SKIN, { y: -0.27 }, 10);                       // arm
+      ell(b, [0.062, 0.068, 0.062], SKIN, { y: -0.45 }, 12);                 // hand
+      a.add(part(b));
       return a;
     };
     this.armL = mkArm(-1);
@@ -101,12 +144,13 @@ export class Kid {
 
     const mkLeg = (side) => {
       const l = pivot(side * 0.12, 0, 0, body);
-      l.add(part(new GeoBuilder()
-        .box(0.19, 0.17, 0.23, C.shorts, { y: -0.05 })
-        .box(0.15, 0.34, 0.16, SKIN, { y: -0.29 })
-        .box(0.155, 0.09, 0.165, '#ffffff', { y: -0.48 })
-        .box(0.18, 0.1, 0.28, C.shoe, { y: -0.55, z: -0.05 })
-        .box(0.185, 0.03, 0.285, C.sole, { y: -0.59, z: -0.05 })));
+      const b = new GeoBuilder(true);
+      capsule(b, 0.098, 0.07, C.shorts, { y: -0.06 }, 12);                   // shorts leg
+      capsule(b, 0.058, 0.3, SKIN, { y: -0.29 }, 10);                         // leg
+      b.cyl(0.066, 0.064, 0.09, 12, '#ffffff', { y: -0.48 });                 // sock
+      ell(b, [0.088, 0.06, 0.15], C.shoe, { y: -0.548, z: -0.045 }, 14);      // shoe
+      ell(b, [0.09, 0.024, 0.155], C.sole, { y: -0.586, z: -0.045 }, 14);     // sole
+      l.add(part(b));
       return l;
     };
     this.legL = mkLeg(-1);
@@ -192,53 +236,56 @@ export class Grandma {
 
     const spin = (this.spin = pivot(0, 0.55, 0, this.root));
     const body = (this.body = pivot(0, 0, 0, spin));
-    body.add(part(new GeoBuilder()
-      .cyl(0.27, 0.41, 0.64, 10, dress, { y: -0.1 })
-      .box(0.36, 0.6, 0.03, apron, { y: -0.1, z: -0.345, rx: 0.2 })
-      .box(0.52, 0.44, 0.36, dress, { y: 0.42 })
-      .box(0.3, 0.3, 0.02, apron, { y: 0.36, z: -0.185 })
-      .box(0.53, 0.05, 0.37, apron, { y: 0.21 })
-      .box(0.14, 0.07, 0.14, SKIN_OLD, { y: 0.66 })));
+    const D = 0.78;
+    const skirt = [[0, -0.43], [0.39, -0.42], [0.41, -0.38], [0.37, -0.2], [0.31, 0], [0.275, 0.15], [0.268, 0.23]];
+    const top = [[0.262, 0.2], [0.278, 0.3], [0.284, 0.4], [0.27, 0.5], [0.235, 0.57], [0.17, 0.635], [0.09, 0.675], [0, 0.69]];
+    const bb = new GeoBuilder(true);
+    lathe(bb, skirt, dress, { sz: D }, 24);
+    lathe(bb, top, dress, { sz: 0.72 }, 22);
+    // the apron follows the skirt and the chest at the front
+    lathe(bb, skirt.slice(1, 6).map(([r, y]) => [r + 0.012, y]), apron, { sz: D }, 8, Math.PI - 0.62, 1.24);
+    lathe(bb, [[0.274, 0.22], [0.29, 0.32], [0.294, 0.42], [0.282, 0.48]], apron, { sz: 0.72 }, 6, Math.PI - 0.5, 1.0);
+    ring(bb, 0.27, 0.022, apron, { y: 0.215, rx: Math.PI / 2, sy: 0.72 });                   // waist band
+    capsule(bb, 0.066, 0.05, SKIN_OLD, { y: 0.69 }, 10);                                       // neck
+    body.add(part(bb));
 
     const head = (this.head = pivot(0, 0.68, 0, body));
-    head.add(part(new GeoBuilder()
-      .box(0.38, 0.36, 0.35, SKIN_OLD, { y: 0.18 })
-      .box(0.05, 0.1, 0.08, SKIN_OLD, { x: -0.21, y: 0.16 })
-      .box(0.05, 0.1, 0.08, SKIN_OLD, { x: 0.21, y: 0.16 })
-      .box(0.06, 0.08, 0.06, SKIN_OLD, { y: 0.13, z: -0.195 })
-      .box(0.13, 0.1, 0.02, frame, { x: -0.085, y: 0.21, z: -0.18 })
-      .box(0.13, 0.1, 0.02, frame, { x: 0.085, y: 0.21, z: -0.18 })
-      .box(0.1, 0.07, 0.01, '#dfefff', { x: -0.085, y: 0.21, z: -0.192 })
-      .box(0.1, 0.07, 0.01, '#dfefff', { x: 0.085, y: 0.21, z: -0.192 })
-      .box(0.035, 0.035, 0.01, '#1b1b1b', { x: -0.085, y: 0.205, z: -0.198 })
-      .box(0.035, 0.035, 0.01, '#1b1b1b', { x: 0.085, y: 0.205, z: -0.198 })
-      .box(0.02, 0.02, 0.3, frame, { x: -0.19, y: 0.22, z: -0.03 })
-      .box(0.02, 0.02, 0.3, frame, { x: 0.19, y: 0.22, z: -0.03 })
-      .box(0.1, 0.025, 0.02, '#9a9a9a', { x: -0.085, y: 0.285, z: -0.182, rz: -0.35 })
-      .box(0.1, 0.025, 0.02, '#9a9a9a', { x: 0.085, y: 0.285, z: -0.182, rz: 0.35 })
-      .box(0.12, 0.025, 0.02, '#8a3b34', { y: 0.06, z: -0.18 })
-      .box(0.03, 0.02, 0.02, '#8a3b34', { x: -0.065, y: 0.05, z: -0.18 })
-      .box(0.03, 0.02, 0.02, '#8a3b34', { x: 0.065, y: 0.05, z: -0.18 })
-      .box(0.06, 0.035, 0.012, '#ee9a8a', { x: -0.14, y: 0.1, z: -0.178 })
-      .box(0.06, 0.035, 0.012, '#ee9a8a', { x: 0.14, y: 0.1, z: -0.178 })
-      .box(0.41, 0.12, 0.38, hair, { y: 0.39 })
-      .box(0.41, 0.24, 0.07, hair, { y: 0.27, z: 0.16 })
-      .box(0.04, 0.18, 0.36, hair, { x: -0.195, y: 0.3 })
-      .box(0.04, 0.18, 0.36, hair, { x: 0.195, y: 0.3 })
-      .sphere(0.13, hair, { y: 0.47, z: 0.12 }, 1)));
+    const hb = new GeoBuilder(true);
+    const H = { y: 0.19, r: [0.2, 0.195, 0.19] };
+    ell(hb, H.r, SKIN_OLD, { y: H.y }, 24);
+    ell(hb, [0.034, 0.036, 0.032], SKIN_OLD, onFace(H, 0, 0.145, 0.01), 10);                      // nose
+    ring(hb, 0.032, 0.011, '#8a3b34', onFace(H, 0, 0.075, 0.002), Math.PI);                       // frown
+    capsule(hb, 0.009, 0.035, frame, onFace(H, 0, 0.222, 0.02, { rz: Math.PI / 2 }), 6);          // bridge of the glasses
+    for (const s of [-1, 1]) {
+      ell(hb, [0.028, 0.052, 0.042], SKIN_OLD, { x: s * 0.197, y: 0.17 }, 10);                     // ears
+      ring(hb, 0.052, 0.011, frame, onFace(H, s * 0.082, 0.212, 0.018));                          // glasses
+      // the arm of the glasses, from the rim back to the ear
+      const a = onFace(H, s * 0.135, 0.215, 0.012), ex = s * 0.198, ez = 0.0;
+      capsule(hb, 0.008, Math.hypot(ex - a.x, ez - a.z), frame,
+        { x: (a.x + ex) / 2, y: 0.212, z: (a.z + ez) / 2, rx: Math.PI / 2, ry: Math.atan2(ex - a.x, ez - a.z), order: 'YXZ' }, 6);
+      ell(hb, [0.022, 0.024, 0.012], '#1b1b1b', onFace(H, s * 0.082, 0.206), 10);                  // eyes
+      ell(hb, [0.007, 0.007, 0.004], '#ffffff', onFace(H, s * 0.082 + 0.008, 0.217, 0.009), 6);
+      capsule(hb, 0.011, 0.055, '#9a9a9a', onFace(H, s * 0.085, 0.275, 0.006, { rz: Math.PI / 2 + s * 0.35 }), 6); // cross brows
+      ell(hb, [0.034, 0.019, 0.01], '#ee9a8a', onFace(H, s * 0.13, 0.11), 10);                     // cheeks
+    }
+    // grey hair: a cap over the head, a few soft curls at the front and a bun
+    ell(hb, [0.212, 0.205, 0.205], hair, { y: 0.3, z: 0.03 }, 24);
+    for (const x of [-0.12, 0, 0.12]) ell(hb, [0.075, 0.05, 0.06], hair, { x, y: 0.345, z: -0.12, rx: 0.4 }, 10);
+    ell(hb, [0.12, 0.11, 0.11], hair, { y: 0.47, z: 0.11 }, 16);
+    head.add(part(hb));
     this.headTop = new THREE.Object3D();
     this.headTop.position.set(0, 0.62, 0);
     head.add(this.headTop);
 
     const mkArm = (side, slipper) => {
       const a = pivot(side * 0.32, 0.58, 0, body);
-      const g = new GeoBuilder()
-        .box(0.15, 0.3, 0.15, dress, { y: -0.13 })
-        .box(0.12, 0.2, 0.12, SKIN_OLD, { y: -0.37 })
-        .box(0.13, 0.1, 0.13, SKIN_OLD, { y: -0.5 });
+      const g = new GeoBuilder(true);
+      capsule(g, 0.066, 0.21, dress, { y: -0.15 }, 12);                       // sleeve
+      capsule(g, 0.054, 0.13, SKIN_OLD, { y: -0.36 }, 10);                     // forearm
+      ell(g, [0.06, 0.066, 0.06], SKIN_OLD, { y: -0.5 }, 12);                  // hand
       if (slipper) {
-        g.box(0.13, 0.32, 0.045, slip, { y: -0.7, z: -0.03 })
-          .box(0.145, 0.08, 0.07, '#e2b45a', { y: -0.79, z: -0.05 });
+        ell(g, [0.068, 0.17, 0.026], slip, { y: -0.7, z: -0.03 }, 14);
+        ell(g, [0.074, 0.045, 0.045], '#e2b45a', { y: -0.78, z: -0.05 }, 12);
       }
       a.add(part(g));
       return a;
@@ -248,9 +295,10 @@ export class Grandma {
 
     const mkLeg = (side) => {
       const l = pivot(side * 0.12, -0.2, 0, body);
-      l.add(part(new GeoBuilder()
-        .box(0.13, 0.3, 0.13, stock, { y: -0.17 })
-        .box(0.16, 0.07, 0.26, '#1c1c1c', { y: -0.32, z: -0.04 })));
+      const g = new GeoBuilder(true);
+      capsule(g, 0.058, 0.2, stock, { y: -0.16 }, 10);                          // stocking
+      ell(g, [0.075, 0.048, 0.13], '#1c1c1c', { y: -0.31, z: -0.035 }, 14);    // shoe
+      l.add(part(g));
       return l;
     };
     this.legL = mkLeg(-1);
@@ -332,29 +380,36 @@ export class Dog {
 
     /* ---- body: compact and level, shaggy outline ---- */
     const body = (this.body = pivot(0, 0.36, 0, this.root));
-    const bb = new GeoBuilder()
-      .box(0.3, 0.24, 0.52, C.base, { y: 0.04 })
-      .box(0.28, 0.05, 0.46, C.dark, { y: 0.17, z: 0.02 })              // dark saddle
-      .box(0.24, 0.2, 0.1, C.base, { y: 0.02, z: -0.29 })               // chest
-      .box(0.19, 0.19, 0.17, C.base, { y: 0.14, z: -0.31, rx: -0.55 }); // neck
+    const BR = [0.165, 0.135, 0.29], BY = 0.04; // the barrel of the body
+    // where its surface is: at the side (for a height and a place along it) and underneath
+    const side = (y, z) => BR[0] * Math.sqrt(Math.max(0, 1 - ((y - BY) / BR[1]) ** 2 - (z / BR[2]) ** 2));
+    const under = (x, z) => BY - BR[1] * Math.sqrt(Math.max(0, 1 - (x / BR[0]) ** 2 - (z / BR[2]) ** 2));
+    const saddle = (z) => 0.145 + 0.05 * Math.sqrt(Math.max(0, 1 - ((z - 0.02) / 0.245) ** 2));
+    const bb = new GeoBuilder(true);
+    ell(bb, BR, C.base, { y: BY }, 18);
+    ell(bb, [0.135, 0.05, 0.245], C.dark, { y: 0.145, z: 0.02 }, 14);           // dark saddle
+    ell(bb, [0.13, 0.12, 0.11], C.base, { y: 0.01, z: -0.27 }, 14);             // chest
+    ell(bb, [0.1, 0.11, 0.1], C.base, { y: 0.14, z: -0.31, rx: -0.55 }, 12);    // neck
     // harsh coat along the spine, from the neck to the tail
-    [[0.27, -0.33], [0.235, -0.27], [0.2, -0.2], [0.2, -0.13], [0.2, -0.06], [0.2, 0.01], [0.2, 0.08], [0.2, 0.15], [0.195, 0.22]]
+    [[0.27, -0.33], [0.235, -0.27], [0, -0.2], [0, -0.13], [0, -0.06], [0, 0.01], [0, 0.08], [0, 0.15], [0, 0.22]]
       .forEach(([y, z], i) => {
-        bb.cone(0.042, 0.075 + R() * 0.03, 4, i % 3 === 1 ? C.ink : C.dark, { x: (R() - 0.5) * 0.05, y, z, rx: 0.75, rz: (R() - 0.5) * 0.3 });
+        bb.cone(0.042, 0.075 + R() * 0.03, 6, i % 3 === 1 ? C.ink : C.dark, { x: (R() - 0.5) * 0.05, y: y || saddle(z) + 0.012, z, rx: 0.75, rz: (R() - 0.5) * 0.3 });
       });
     for (const s of [-1, 1]) {
-      // fur sticking out along the top edges of the back
+      // fur sticking out along the top of the flanks
       for (let i = 0; i < 5; i++) {
-        bb.cone(0.04, 0.08, 4, coat(), { x: s * 0.14, y: 0.15, z: -0.2 + i * 0.1, rz: -s * 0.9, rx: 0.4 });
+        const z = -0.2 + i * 0.1;
+        bb.cone(0.04, 0.08, 6, coat(), { x: s * (side(0.15, z) + 0.012), y: 0.15, z, rz: -s * 0.9, rx: 0.4 });
       }
-      // coat lying down on the flanks, like roof tiles (brindle colours)
+      // rough coat hanging down the flanks in locks (brindle colours)
       for (let row = 0; row < 2; row++) {
-        for (let i = 0; i < 4; i++) {
-          bb.box(0.03, 0.11, 0.12, coat(), { x: s * (0.155 + row * 0.005), y: 0.09 - row * 0.1, z: -0.19 + i * 0.12 + row * 0.05, rz: s * 0.18 });
+        for (let i = 0; i < 5; i++) {
+          const y = 0.11 - row * 0.09, z = -0.2 + i * 0.1 + row * 0.05;
+          lock(bb, 0.085, 0.042, coat(), { x: s * (side(y, z) + 0.006), y, z, rz: s * 0.2, rx: 0.3 });
         }
       }
       // shaggy "trousers" at the back
-      bb.cone(0.045, 0.11, 4, C.mid, { x: s * 0.08, y: -0.03, z: 0.27, rz: PI, rx: -0.4 });
+      bb.cone(0.045, 0.11, 6, C.mid, { x: s * 0.08, y: -0.03, z: 0.27, rz: PI, rx: -0.4 });
     }
     // the coat hangs under the belly like a skirt
     for (let i = 0; i < 7; i++) {
@@ -362,51 +417,51 @@ export class Dog {
       for (const x of [-0.13, -0.045, 0.045, 0.13]) {
         const h = 0.08 + R() * 0.05;
         const s = Math.sign(x), outer = Math.abs(x) > 0.1;
-        bb.cone(0.045, h, 4, outer ? coat() : C.dark, { x: x + (outer ? s * 0.015 : 0), y: -0.07 - h / 2, z: z + (R() - 0.5) * 0.02, rz: PI + s * (outer ? 0.35 : 0.1) });
+        const zz = z + (R() - 0.5) * 0.02;
+        const xx = s * Math.min(Math.abs(x) + (outer ? 0.015 : 0), side(BY, zz) * 0.9);
+        bb.cone(0.045, h, 6, outer ? coat() : C.dark, { x: xx, y: under(xx, zz) + 0.015 - h / 2, z: zz, rz: PI + s * (outer ? 0.35 : 0.1) });
       }
     }
     // fluffy chest
     for (let i = 0; i < 4; i++) {
       const h = 0.11 + R() * 0.04;
-      bb.cone(0.042, h, 4, i === 1 || i === 2 ? C.light : C.base, { x: -0.075 + i * 0.05, y: -0.03 - h / 2, z: -0.33, rz: PI, rx: 0.3 });
+      bb.cone(0.042, h, 6, i === 1 || i === 2 ? C.light : C.base, { x: -0.075 + i * 0.05, y: -0.05 - h / 2, z: -0.33, rz: PI, rx: 0.3 });
     }
     body.add(part(bb));
 
     /* ---- head: broad and furry, short dark muzzle, small pointed ears ---- */
     const head = (this.head = pivot(0, 0.25, -0.38, body));
-    const hb = new GeoBuilder()
-      .box(0.24, 0.2, 0.2, C.base, { y: 0.03, z: -0.02 })                                  // skull
-      .box(0.085, 0.15, 0.13, C.base, { x: -0.135, y: -0.015, z: -0.07, rz: 0.15 })        // cheek fur
-      .box(0.085, 0.15, 0.13, C.base, { x: 0.135, y: -0.015, z: -0.07, rz: -0.15 })
-      .box(0.13, 0.095, 0.1, C.dark, { y: -0.035, z: -0.16 })                              // muzzle
-      .box(0.1, 0.035, 0.07, C.mid, { y: 0.02, z: -0.15 })                                 // bridge of the nose
-      .box(0.065, 0.05, 0.045, '#111111', { y: -0.005, z: -0.215 })                        // nose
-      .box(0.046, 0.046, 0.02, '#16100d', { x: -0.065, y: 0.06, z: -0.125 })               // eyes
-      .box(0.046, 0.046, 0.02, '#16100d', { x: 0.065, y: 0.06, z: -0.125 })
-      .box(0.015, 0.015, 0.01, '#ffffff', { x: -0.055, y: 0.072, z: -0.137 })
-      .box(0.015, 0.015, 0.01, '#ffffff', { x: 0.075, y: 0.072, z: -0.137 })
-      .box(0.09, 0.03, 0.06, C.light, { x: -0.07, y: 0.105, z: -0.12, rz: -0.28 })         // shaggy brows
-      .box(0.09, 0.03, 0.06, C.light, { x: 0.07, y: 0.105, z: -0.12, rz: 0.28 })
-      .cone(0.035, 0.08, 4, C.dark, { x: -0.06, y: -0.07, z: -0.17, rz: PI - 0.35 })        // moustache
-      .cone(0.035, 0.08, 4, C.dark, { x: 0.06, y: -0.07, z: -0.17, rz: PI + 0.35 })
-      .cone(0.056, 0.145, 4, C.ink, { x: -0.088, y: 0.19, rz: 0.25, sz: 0.55 })            // ears
-      .cone(0.056, 0.145, 4, C.ink, { x: 0.088, y: 0.19, rz: -0.25, sz: 0.55 });
+    const hb = new GeoBuilder(true);
+    const H = { y: 0.03, z: -0.02, r: [0.13, 0.11, 0.115] };                        // the skull
+    ell(hb, H.r, C.base, { y: H.y, z: H.z }, 18);
+    for (const s of [-1, 1]) {
+      ell(hb, [0.05, 0.08, 0.07], C.base, { x: s * 0.125, y: -0.015, z: -0.07, rz: -s * 0.15 }, 12); // cheek fur
+      ell(hb, [0.025, 0.026, 0.014], '#16100d', onFace(H, s * 0.064, 0.06), 10);                   // eyes
+      ell(hb, [0.008, 0.008, 0.005], '#ffffff', onFace(H, s * 0.064 + 0.009, 0.071, 0.012), 6);
+      ell(hb, [0.046, 0.016, 0.03], C.light, { x: s * 0.07, y: 0.103, z: -0.112, rz: s * 0.28 }, 10); // shaggy brows
+      hb.cone(0.035, 0.08, 6, C.dark, { x: s * 0.06, y: -0.07, z: -0.17, rz: PI + s * 0.35 });       // moustache
+      hb.cone(0.056, 0.145, 8, C.ink, { x: s * 0.088, y: 0.19, rz: -s * 0.25, sz: 0.55 });            // ears
+    }
+    ell(hb, [0.068, 0.052, 0.072], C.dark, { y: -0.035, z: -0.16 }, 14);                // muzzle
+    ell(hb, [0.05, 0.026, 0.05], C.mid, { y: 0.018, z: -0.145 }, 10);                   // bridge of the nose
+    ell(hb, [0.036, 0.028, 0.026], '#111111', { y: -0.003, z: -0.222 }, 10);            // nose
     // a tuft on the crown between the ears
     for (let i = 0; i < 5; i++) {
-      hb.cone(0.035, 0.07 + R() * 0.03, 4, i % 2 ? C.mid : C.base, { x: -0.06 + i * 0.03, y: 0.15, z: -0.03 + R() * 0.06, rx: 0.35, rz: (R() - 0.5) * 0.5 });
+      hb.cone(0.035, 0.07 + R() * 0.03, 6, i % 2 ? C.mid : C.base, { x: -0.06 + i * 0.03, y: 0.15, z: -0.03 + R() * 0.06, rx: 0.35, rz: (R() - 0.5) * 0.5 });
     }
     // fur fanning out around the face
     for (const s of [-1, 1]) {
       for (let i = 0; i < 3; i++) {
-        hb.cone(0.035, 0.08, 4, i === 1 ? C.mid : C.base, { x: s * 0.17, y: 0.03 - i * 0.05, z: -0.07 + i * 0.01, rz: -s * (PI / 2 + 0.2 + i * 0.25) });
+        hb.cone(0.035, 0.08, 6, i === 1 ? C.mid : C.base, { x: s * 0.17, y: 0.03 - i * 0.05, z: -0.07 + i * 0.01, rz: -s * (PI / 2 + 0.2 + i * 0.25) });
       }
     }
     head.add(part(hb));
     const jaw = (this.jaw = pivot(0, -0.085, -0.13, head));
-    jaw.add(part(new GeoBuilder()
-      .box(0.11, 0.035, 0.1, C.ink, { z: -0.05 })
-      .box(0.06, 0.012, 0.07, '#e0707e', { y: 0.022, z: -0.05 })
-      .cone(0.04, 0.08, 4, C.dark, { y: -0.05, z: -0.06, rz: PI })));                     // beard
+    const jb = new GeoBuilder(true);
+    ell(jb, [0.055, 0.02, 0.052], C.ink, { z: -0.05 }, 12);
+    ell(jb, [0.03, 0.008, 0.036], '#e0707e', { y: 0.018, z: -0.05 }, 10);               // tongue
+    jb.cone(0.04, 0.08, 6, C.dark, { y: -0.05, z: -0.06, rz: PI });                     // beard
+    jaw.add(part(jb));
     this.headTop = new THREE.Object3D();
     this.headTop.position.set(0, 0.32, 0);
     head.add(this.headTop);
@@ -414,24 +469,26 @@ export class Dog {
     /* ---- short sturdy legs ---- */
     const mkLeg = (x, z) => {
       const l = pivot(x, -0.08, z, body);
-      l.add(part(new GeoBuilder()
-        .box(0.11, 0.13, 0.12, C.base, { y: -0.03 })
-        .box(0.085, 0.17, 0.09, C.mid, { y: -0.16 })
-        .box(0.1, 0.05, 0.12, C.dark, { y: -0.255, z: -0.015 })
-        .cone(0.04, 0.09, 4, C.base, { y: -0.1, z: 0.04, rz: PI })));
+      const g = new GeoBuilder(true);
+      ell(g, [0.058, 0.075, 0.062], C.base, { y: -0.03 }, 12);
+      capsule(g, 0.042, 0.1, C.mid, { y: -0.16 }, 10);
+      ell(g, [0.05, 0.03, 0.062], C.dark, { y: -0.255, z: -0.015 }, 12);                // paw
+      g.cone(0.04, 0.09, 6, C.base, { y: -0.1, z: 0.04, rz: PI });                      // feathering at the back
+      l.add(part(g));
       return l;
     };
     this.legs = [mkLeg(-0.1, -0.2), mkLeg(0.1, -0.2), mkLeg(-0.1, 0.2), mkLeg(0.1, 0.2)];
 
     /* ---- the typical "carrot" tail, carried up, with a dark tip ---- */
     const tail = (this.tail = pivot(0, 0.14, 0.25, body));
-    tail.add(part(new GeoBuilder()
-      .cone(0.075, 0.3, 6, C.base, { y: 0.15 })
-      .cone(0.04, 0.11, 6, C.dark, { y: 0.255 })
-      .box(0.11, 0.09, 0.1, C.mid, { y: 0.03 })
-      .cone(0.035, 0.08, 4, C.mid, { x: -0.045, y: 0.09, z: 0.02, rz: 0.75, rx: 0.3 })
-      .cone(0.035, 0.08, 4, C.mid, { x: 0.045, y: 0.12, z: 0.02, rz: -0.75, rx: 0.3 })
-      .cone(0.03, 0.07, 4, C.dark, { y: 0.1, z: 0.05, rx: 1.0 })));
+    const tl = new GeoBuilder(true);
+    tl.cone(0.075, 0.3, 10, C.base, { y: 0.15 });
+    tl.cone(0.042, 0.11, 10, C.dark, { y: 0.255 });
+    ell(tl, [0.058, 0.048, 0.052], C.mid, { y: 0.03 }, 10);
+    tl.cone(0.035, 0.08, 6, C.mid, { x: -0.045, y: 0.09, z: 0.02, rz: 0.75, rx: 0.3 });
+    tl.cone(0.035, 0.08, 6, C.mid, { x: 0.045, y: 0.12, z: 0.02, rz: -0.75, rx: 0.3 });
+    tl.cone(0.03, 0.07, 6, C.dark, { y: 0.1, z: 0.05, rx: 1.0 });
+    tail.add(part(tl));
     tail.rotation.x = 0.22;
   }
 
@@ -552,7 +609,7 @@ export class Sugar {
 /*  Football                                                             */
 /* ===================================================================== */
 export function createBall(r = 0.2) {
-  const g = new THREE.IcosahedronGeometry(r, 2);
+  const g = new THREE.IcosahedronGeometry(r, 4); // round, with smooth shading
   const pos = g.attributes.position;
   const t = (1 + Math.sqrt(5)) / 2;
   const dirs = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]
@@ -575,6 +632,6 @@ export function createBall(r = 0.2) {
     }
   }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true }); // its own: it glows when on fire
   return new THREE.Mesh(g, mat);
 }

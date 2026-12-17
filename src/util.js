@@ -46,14 +46,18 @@ const _c2 = new THREE.Color();
 // so a whole building / character part is a single draw call.
 // o.top: a second colour for the top of the shape, fading from `color` at the
 // bottom (e.g. window glass reflecting the sky). It costs nothing when drawing.
+// indexed = true keeps the shapes' shared corners (an index): smooth round shapes
+// then have about 5 times fewer points for the graphics card to work out.
 export class GeoBuilder {
-  constructor() {
+  constructor(indexed = false) {
     this.pos = [];
     this.nor = [];
     this.col = [];
+    this.idx = indexed ? [] : null;
   }
   add(geom, color, o = {}) {
-    const g = geom.index ? geom.toNonIndexed() : geom;
+    const g = geom.index && !this.idx ? geom.toNonIndexed() : geom;
+    const base = this.pos.length / 3;
     let ys = null;
     if (o.top) {
       const P0 = g.attributes.position;
@@ -84,6 +88,10 @@ export class GeoBuilder {
         this.col.push(_c.r + (_c2.r - _c.r) * t, _c.g + (_c2.g - _c.g) * t, _c.b + (_c2.b - _c.b) * t);
       } else this.col.push(_c.r, _c.g, _c.b);
     }
+    if (this.idx) {
+      if (g.index) for (const i of g.index.array) this.idx.push(base + i);
+      else for (let i = 0; i < P.length / 3; i++) this.idx.push(base + i);
+    }
     if (g !== geom) g.dispose();
     geom.dispose();
     return this;
@@ -99,6 +107,7 @@ export class GeoBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    if (this.idx) g.setIndex(this.idx);
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;
