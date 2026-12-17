@@ -45,5 +45,5 @@ export const CONFIG = {
   // Βάλε εδώ τη διεύθυνση της βάσης, π.χ.
   // 'https://trexa-giagia-default-rtdb.europe-west1.firebasedatabase.app'
   // Αν μείνει κενό, κάθε συσκευή κρατάει μόνο το δικό της ρεκόρ.
-  FIREBASE_DB_URL: '',
+  FIREBASE_DB_URL: 'https://runner-88a3c-default-rtdb.europe-west1.firebasedatabase.app',
 };
