@@ -43,7 +43,7 @@ export class Chaser {
     this.x = 0;
     this.danger = 0;
     this.talkT = 3;
-    this.sl = { state: 'idle', timer: rand(16, 22), t: 0, lane: 1, x: 0, y: 1.25, z: 0, vy: 0, checked: false };
+    this.sl = { state: 'idle', timer: rand(10, 15), t: 0, lane: 1, x: 0, y: 1.25, z: 0, vy: 0, checked: false };
     this.slipper.visible = false;
     this.warn.visible = false;
     this.g.ui.warn(false);
@@ -143,7 +143,7 @@ export class Chaser {
     const p = g.player;
     const s = this.sl;
     if (s.state === 'idle') {
-      if (g.runTime < 14) return;
+      if (g.runTime < 10) return;
       s.timer -= dt;
       if (s.timer <= 0) {
         s.state = 'warn';
@@ -196,7 +196,7 @@ export class Chaser {
       if (s.z > 12) {
         this.slipper.visible = false;
         s.state = 'idle';
-        s.timer = Math.max(7, rand(13, 21) - g.spawner.difficulty * 6);
+        s.timer = Math.max(5, rand(11, 18) - g.spawner.difficulty * 7);
       }
     }
   }

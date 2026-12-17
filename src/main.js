@@ -41,6 +41,24 @@ function softwareGL() {
     return false;
   }
 }
+// Copies text to the clipboard; true if it worked.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+}
+
 const SOFT = softwareGL();
 // Phones and tablets (a touch screen is the main input).
 const MOBILE = params.has('mobile') || (!!window.matchMedia && matchMedia('(pointer: coarse)').matches);
@@ -101,6 +119,10 @@ class Game {
     else this.toMenu();
     this.renderer.setAnimationLoop(() => this.frame());
     if (LB.isOnline() && LB.profile.best > 0 && LB.profile.name) LB.pushBest().catch(() => {});
+    // while a menu is open, look for new records of the other players now and then
+    setInterval(() => {
+      if (!document.hidden && (this.state === 'menu' || this.state === 'over' || this.state === 'scores')) this.checkNews();
+    }, 45000);
   }
 
   /* ---------------- setup ---------------- */
@@ -135,6 +157,8 @@ class Game {
     click('btn-quit', () => this.toMenu());
     click('btn-skip', () => this.skipIntro());
     click('btn-mute', () => { this.sound.setMuted(!this.sound.muted); this.updateMuteBtn(); });
+    click('btn-share', () => this.shareRecord());
+    $('toast').addEventListener('click', () => $('toast').classList.add('hidden'));
     document.querySelectorAll('.char-btn').forEach((b) => b.addEventListener('click', () => {
       LB.profile.char = b.dataset.char;
       this.player.kid.setStyle(b.dataset.char);
@@ -206,6 +230,59 @@ class Game {
     this.ui.$('menu-name').textContent = LB.profile.name;
     this.ui.$('menu-best').textContent = String(LB.profile.best);
     this.setupMenuScene();
+    this.checkNews();
+  }
+
+  /* ---------------- other players' records ---------------- */
+  // Looks at the shared list: shows who is first, and a note when another
+  // player has made a new record since this device last looked.
+  async checkNews() {
+    if (!LB.isOnline() || !LB.profile.name || this.newsBusy) return;
+    this.newsBusy = true;
+    try {
+      const res = await LB.fetchTop();
+      if (res.online) this.afterScores(res.list);
+    } catch (e) { /* offline: next time */ }
+    this.newsBusy = false;
+  }
+
+  afterScores(list) {
+    this.showTop(list);
+    const news = LB.takeNews(list);
+    if (!news.length) return;
+    const r = news[0];
+    const lines = [['🏆 Νέο ρεκόρ!'], ['', r.name, ` έκανε ${r.score} πόντους`]];
+    if (r.score > LB.profile.best) lines.push([`Σε πέρασε! Το δικό σου ρεκόρ: ${LB.profile.best}`]);
+    this.ui.toast(lines);
+    this.sound.play('powerup');
+  }
+
+  showTop(list) {
+    const el = this.ui.$('menu-top');
+    const top = list[0];
+    if (!top) el.replaceChildren();
+    else if (top.id === LB.profile.id) el.replaceChildren('Είσαι στην πρώτη θέση! 🏆');
+    else {
+      const b = document.createElement('b');
+      b.textContent = top.name;
+      el.replaceChildren('Πρώτη θέση: ', b, ` με ${top.score}`);
+    }
+  }
+
+  // "Send your record": opens the phone's share menu (Instagram, WhatsApp, ...).
+  // Where there is no share menu (computers, Instagram's own browser on Android)
+  // the message is copied, ready to paste into a chat.
+  async shareRecord() {
+    const url = location.origin + location.pathname;
+    const text = `Έκανα ${this.lastScore} πόντους στο «Τρέχα, έρχεται η γιαγιά!» 🏃⚽👵🐶 Μπορείς να με περάσεις;`;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Τρέχα, έρχεται η γιαγιά!', text, url }); return; } catch (e) {
+        if (e && e.name === 'AbortError') return; // closed the share menu
+      }
+    }
+    const ok = await copyText(`${text} ${url}`);
+    this.ui.toast(ok ? [['Το μήνυμα αντιγράφηκε! 📋'], ['Κάνε επικόλληση στη συνομιλία (π.χ. στο Instagram).']]
+      : [['Δεν έγινε αντιγραφή'], [`${text} ${url}`]], ok ? 4500 : 12000);
   }
 
   setupMenuScene() {
@@ -229,6 +306,7 @@ class Game {
       const res = await LB.fetchTop();
       this.ui.renderScores(listId, statusId, res, myId,
         res.online ? '' : 'Οι κοινές βαθμολογίες δεν έχουν ενεργοποιηθεί ακόμα. Βλέπεις μόνο το δικό σου ρεκόρ.');
+      if (res.online) this.afterScores(res.list);
     } catch (e) {
       this.ui.renderScores(listId, statusId, { list: LB.localList() }, myId, 'Δεν φόρτωσαν οι βαθμολογίες (έλεγξε τη σύνδεση).');
     }
@@ -308,7 +386,9 @@ class Game {
     const prev = LB.profile.best;
     const record = score > prev;
     if (record) LB.profile.best = score;
+    this.lastScore = score;
     const $ = this.ui.$;
+    $('btn-share').classList.toggle('hidden', !record);
     $('over-title').textContent = this.catchKind === 'crash' ? 'Τράκαρες! Σε έπιασε η γιαγιά!' : 'Σε έπιασε η γιαγιά!';
     $('over-score').textContent = String(score);
     $('over-coins').textContent = String(this.coins);

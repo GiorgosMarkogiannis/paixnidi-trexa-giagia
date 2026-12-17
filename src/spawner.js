@@ -32,7 +32,8 @@ export class Spawner {
 
   gap() {
     const s = Math.max(this.g.speed, CONFIG.START_SPEED);
-    return Math.max(9, s * 0.62) + rand(0, 7) - this.difficulty * 2;
+    // about 0.6 s between groups of obstacles, plus a random extra that shrinks as it gets harder
+    return Math.max(8.5, s * 0.6) + rand(0, 7 - 4 * this.difficulty);
   }
 
   place(type, lane, z0, opts) {
@@ -53,9 +54,9 @@ export class Spawner {
     const d = this.difficulty;
     const p = weighted([
       ['row', 0.5],
-      ['bus', 0.17 + 0.08 * d],
-      ['moving', 0.06 + 0.14 * d],
-      ['coins', 0.27 - 0.22 * d],
+      ['bus', 0.17 + 0.06 * d],
+      ['moving', 0.07 + 0.16 * d],
+      ['coins', 0.24 - 0.21 * d],
     ]);
     if (p === 'bus') return this.patBus(Z);
     if (p === 'moving') return this.patMoving(Z);
@@ -95,11 +96,11 @@ export class Spawner {
   patRow(Z) {
     const d = this.difficulty;
     const kinds = [0, 1, 2].map(() => weighted([
-      ['empty', 0.34 - 0.14 * d],
+      ['empty', 0.32 - 0.17 * d],
       ['low', 0.25],
-      ['high', 0.15 + 0.03 * d],
-      ['mid', 0.1],
-      ['block', 0.17 + 0.11 * d],
+      ['high', 0.15 + 0.04 * d],
+      ['mid', 0.1 + 0.02 * d],
+      ['block', 0.18 + 0.14 * d],
     ]));
     if (kinds.every((k) => k === 'block')) kinds[randInt(0, 2)] = pick(['empty', 'low']);
     if (kinds.every((k) => k === 'empty')) kinds[randInt(0, 2)] = pick(['low', 'high', 'block']);
@@ -153,13 +154,14 @@ export class Spawner {
   }
 
   fillLane(l, z0, z1, density) {
+    const d = this.difficulty;
     let z = z0 + rand(2, 6);
     while (z < z1 - 2) {
-      if (chance(0.65 * density)) {
+      if (chance((0.65 + 0.25 * d) * density)) {
         const kind = pick(['low', 'low', 'high', 'mid']);
         const o = this.place(this.typeFor(kind), l, z);
         if (kind !== 'high' && chance(0.6)) this.coinArc(l, z + o.len / 2);
-        z += o.len + Math.max(9, this.g.speed * 0.6) + rand(0, 5);
+        z += o.len + Math.max(9, this.g.speed * 0.6) + rand(0, 5 - 3 * d);
       } else {
         this.coinLine(l, z, 4, 2);
         z += 10;
@@ -180,7 +182,7 @@ export class Spawner {
     this.laneEnd[l] = Math.max(this.laneEnd[l], Z + o.len + 6);
     for (const ol of [0, 1, 2]) {
       if (ol === l) continue;
-      if (chance(0.35)) this.place(this.typeFor(pick(['low', 'high'])), ol, Z + rand(0, 4));
+      if (chance(0.35 + 0.3 * this.difficulty)) this.place(this.typeFor(pick(['low', 'high'])), ol, Z + rand(0, 4));
       else if (chance(0.5)) this.coinLine(ol, Z - 4, 5, 2);
     }
     return o.len + 4;

@@ -3,10 +3,12 @@ export const CONFIG = {
   // Θέσεις των 3 λωρίδων (άξονας x)
   LANES: [-2.4, 0, 2.4],
 
-  // Ταχύτητα: ξεκινά από START και πλησιάζει σιγά σιγά το MAX (όπως στο Subway Surfers)
-  START_SPEED: 13,
-  MAX_SPEED: 30,
-  SPEED_TAU: 110,
+  // Ταχύτητα: ξεκινά από START και πλησιάζει γρήγορα το MAX.
+  // Με SPEED_TAU 60: ~22 στο μισό λεπτό, ~27 στο 1 λεπτό, ~31 στα 2 λεπτά.
+  // Όσο πιο γρήγορα, τόσο πιο πυκνά και τα εμπόδια (spawner.js).
+  START_SPEED: 14,
+  MAX_SPEED: 34,
+  SPEED_TAU: 60,
 
   // Φυσική
   GRAVITY: 48,

@@ -56,6 +56,7 @@
 </div>
 
 <div id="banner" class="hidden"></div>
+<div id="toast" class="hidden" role="status"></div>
 <button id="btn-mute" class="round-btn" aria-label="Ήχος"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path class="waves" d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path class="cross" d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
 <button id="btn-skip" class="btn small hidden">Παράλειψη ›</button>
 
@@ -80,6 +81,7 @@
     <button id="btn-play" class="btn primary big">Παίξε</button>
     <button id="btn-scores" class="btn">Βαθμολογίες</button>
     <div class="best">Το ρεκόρ σου: <b id="menu-best">0</b></div>
+    <div id="menu-top" class="top-line"></div>
     <div class="controls-hint">
       <div class="hint-pc"><b>Υπολογιστής:</b> ← → λωρίδα · ↑ άλμα · ↓ κύλισμα · Space κλωτσιά</div>
       <div class="hint-touch">Σύρε ← → για λωρίδα, ↑ για άλμα, ↓ για κύλισμα · άγγιξε για κλωτσιά</div>
@@ -101,6 +103,7 @@
     <h2 id="over-title">Σε έπιασε η γιαγιά!</h2>
     <div id="over-score" class="big-score">0</div>
     <div id="over-record" class="record hidden">Νέο ρεκόρ!</div>
+    <button id="btn-share" class="btn share hidden">Στείλε το ρεκόρ σου 📤</button>
     <div class="over-line">Νομίσματα: <b id="over-coins">0</b> · Ρεκόρ σου: <b id="over-best">0</b></div>
     <h3>Βαθμολογίες</h3>
     <ol id="over-list" class="scores"></ol>

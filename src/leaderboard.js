@@ -48,6 +48,19 @@ export async function pushBest() {
   return res.ok;
 }
 
+// Other players' scores that went up since this device last saw the list,
+// highest first. The very first look only remembers the list, so it says nothing.
+export function takeNews(list) {
+  let seen = null;
+  try { seen = JSON.parse(get('tg_seen') || 'null'); } catch { seen = null; }
+  const myId = profile.id;
+  const news = seen ? list.filter((r) => r.id !== myId && r.score > (seen[r.id] || 0)) : [];
+  const now = {};
+  for (const r of list) now[r.id] = r.score;
+  set('tg_seen', JSON.stringify(now));
+  return news.sort((a, b) => b.score - a.score);
+}
+
 export function localList() {
   return profile.best > 0 ? [{ id: profile.id, name: profile.name || 'Εσύ', score: profile.best }] : [];
 }

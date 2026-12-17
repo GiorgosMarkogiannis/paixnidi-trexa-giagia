@@ -75,6 +75,28 @@ export class UI {
     this._bannerT = setTimeout(() => el.classList.add('hidden'), ms);
   }
 
+  // Short note at the top of the screen. `lines`: one array per line, where the
+  // odd-numbered pieces are bold, e.g. [['🏆 Νέο ρεκόρ!'], ['', name, ' έκανε 500 πόντους']].
+  // Text only (names come from other players), never HTML.
+  toast(lines, ms = 6500) {
+    const el = this.$('toast');
+    el.replaceChildren(...lines.map((parts, i) => {
+      const line = document.createElement('div');
+      if (i === 0) line.className = 'toast-title';
+      parts.forEach((p, j) => {
+        if (!p) return;
+        if (j % 2) { const b = document.createElement('b'); b.textContent = p; line.append(b); } else line.append(p);
+      });
+      return line;
+    }));
+    el.classList.remove('hidden');
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => el.classList.add('hidden'), ms);
+  }
+
   // Floating "+50" style text at a 3D point.
   popup(text, pos, cls = '') {
     const el = document.createElement('div');
