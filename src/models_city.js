@@ -1,5 +1,5 @@
 import * as THREE from '../lib/three.module.min.js';
-import { GeoBuilder, rand, randInt, pick, chance } from './util.js';
+import { GeoBuilder, rand, randInt, pick, chance, shadeByHeight, nearGround, streetCanyon } from './util.js';
 
 export const sceneryMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 export const cloudMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false });
@@ -28,7 +28,7 @@ export function buildBuilding() {
 
   // ground floor shop + entrance
   const shopW = W * 0.6, shopX = -W * 0.14;
-  b.box(shopW, 2.1, 0.1, '#2b3a4a', { x: shopX, y: 1.55, z: fz + 0.03 });
+  b.box(shopW, 2.1, 0.1, '#223241', { x: shopX, y: 1.55, z: fz + 0.03, top: '#5d7d97' }); // shop window reflecting the sky
   b.box(shopW + 0.24, 0.14, 0.16, trim, { x: shopX, y: 2.64, z: fz + 0.06 });
   b.box(0.08, 2.1, 0.12, trim, { x: shopX, y: 1.55, z: fz + 0.06 });
   const doorX = W / 2 - 1.05;
@@ -62,7 +62,7 @@ export function buildBuilding() {
     for (let i = 0; i < nWin; i++) {
       const cx = -W / 2 + sp * (i + 0.5);
       b.box(1.16, 2.24, 0.06, trim, { x: cx, y: y0 + 1.3, z: fz + 0.01 });
-      b.box(1.0, 2.1, 0.08, '#3d5a73', { x: cx, y: y0 + 1.3, z: fz + 0.03 });
+      b.box(1.0, 2.1, 0.08, '#2c4760', { x: cx, y: y0 + 1.3, z: fz + 0.03, top: '#86a9c6' });
       b.box(0.5, 2.1, 0.06, shutter, { x: cx - 0.85, y: y0 + 1.3, z: fz + 0.04 });
       b.box(0.5, 2.1, 0.06, shutter, { x: cx + 0.85, y: y0 + 1.3, z: fz + 0.04 });
       const r = Math.random();
@@ -104,7 +104,8 @@ export function buildBuilding() {
     b.box(0.05, 2.0, 0.05, '#777777', { x: ax, y: H + 1.0, z: -2 });
     for (let i = 0; i < 3; i++) b.box(0.9 - i * 0.2, 0.03, 0.03, '#777777', { x: ax, y: H + 1.4 + i * 0.25, z: -2 });
   }
-  return { geom: b.build(), W, H };
+  // darker down at street level, like a real narrow street
+  return { geom: shadeByHeight(b.build(), streetCanyon(H)), W, H };
 }
 
 /* Bitter-orange tree (νεραντζιά) */
@@ -120,7 +121,7 @@ export function buildTree() {
     const a = rand(0, Math.PI * 2), h = rand(1.9, 3.2), r = rand(0.8, 1.05);
     b.sphere(0.11, '#ff9a1f', { x: Math.cos(a) * r, y: h, z: Math.sin(a) * r }, 0);
   }
-  return b.build();
+  return shadeByHeight(b.build(), nearGround(0.62, 1.7));
 }
 
 /* Street lamp, arm pointing to +x */
@@ -130,7 +131,7 @@ export function buildLamp() {
   b.box(1.1, 0.07, 0.07, '#3d4a4f', { x: 0.5, y: 4.5 });
   b.box(0.48, 0.16, 0.3, '#3d4a4f', { x: 1.05, y: 4.42 });
   b.box(0.36, 0.05, 0.22, '#fff6c9', { x: 1.05, y: 4.33 });
-  return b.build();
+  return shadeByHeight(b.build(), nearGround(0.6, 1.2));
 }
 
 /* Parked scooter (μηχανάκι) along z */
@@ -145,7 +146,7 @@ export function buildScooter(color) {
   b.box(0.34, 0.62, 0.12, color, { y: 0.78, z: -0.42 });
   b.box(0.62, 0.05, 0.05, '#333333', { y: 1.12, z: -0.45 });
   b.box(0.16, 0.1, 0.06, '#fff4b8', { y: 1.0, z: -0.5 });
-  return b.build();
+  return shadeByHeight(b.build(), nearGround(0.62, 0.6));
 }
 
 export function buildStreetBin() {
@@ -153,7 +154,7 @@ export function buildStreetBin() {
   b.box(0.9, 1.05, 0.8, '#2f7d32', { y: 0.6 });
   b.box(0.95, 0.1, 0.85, '#1d5a20', { y: 1.17 });
   for (const x of [-0.35, 0.35]) b.cyl(0.08, 0.08, 0.08, 8, '#111111', { x, y: 0.08, z: 0.3, rz: Math.PI / 2 });
-  return b.build();
+  return shadeByHeight(b.build(), nearGround(0.65, 0.8));
 }
 
 export function buildBench() {
@@ -161,7 +162,7 @@ export function buildBench() {
   b.box(1.6, 0.08, 0.45, '#8a5a2b', { y: 0.45 });
   b.box(1.6, 0.35, 0.06, '#8a5a2b', { y: 0.75, z: -0.2 });
   for (const x of [-0.7, 0.7]) b.box(0.08, 0.45, 0.4, '#2b2b2b', { x, y: 0.22 });
-  return b.build();
+  return shadeByHeight(b.build(), nearGround(0.65, 0.6));
 }
 
 export function buildCloud() {
@@ -169,7 +170,8 @@ export function buildCloud() {
   const n = randInt(4, 6);
   for (let i = 0; i < n; i++) {
     const r = rand(0.7, 1.3);
-    b.sphere(r, i % 2 ? '#ffffff' : '#f4f8fb', { x: (i - n / 2) * 0.9, y: rand(-0.2, 0.4), z: rand(-0.3, 0.3) }, 1);
+    // white on top, a little blue-grey underneath
+    b.sphere(r, i % 2 ? '#d5e2ee' : '#dfe9f2', { x: (i - n / 2) * 0.9, y: rand(-0.2, 0.4), z: rand(-0.3, 0.3), sy: 0.8, top: '#ffffff' }, 1);
   }
   return b.build();
 }
@@ -268,5 +270,6 @@ export function buildHouse() {
   d.box(0.42, 0.75, 0.1, '#3a82c4', { x: 0.87, y: 0.6 });
   d.box(0.08, 0.08, 0.12, '#d4af37', { x: 1.05, y: 1.1, z: -0.06 });
 
-  return { body: b.build(), glass, shards: sh.build(), door: d.build(), WX, WY, DX };
+  const shade = streetCanyon(6.4, 0.78);
+  return { body: shadeByHeight(b.build(), shade), glass, shards: sh.build(), door: shadeByHeight(d.build(), shade), WX, WY, DX };
 }

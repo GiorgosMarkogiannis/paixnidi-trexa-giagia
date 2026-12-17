@@ -10,7 +10,15 @@ export const POWER_INFO = {
   x2: { icon: 'x2', label: 'Διπλοί πόντοι' },
 };
 
+// Each kind of power-up is built once; the ones on the street are copies that share
+// its shapes and materials, so a new one costs nothing to make or to draw the first time.
+const powerModels = {};
 function powerMesh(type) {
+  if (!powerModels[type]) powerModels[type] = buildPower(type);
+  return powerModels[type].clone();
+}
+
+function buildPower(type) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: '#3a3a3a' });
   const g = new THREE.Group();
   if (type === 'magnet') {
@@ -55,10 +63,10 @@ function powerMesh(type) {
   // soft glow ring
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.45, 0.58, 24),
-    new THREE.MeshBasicMaterial({ color: '#fff6b0', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
+    // one pass is enough for a flat ring (saves a second shader)
+    new THREE.MeshBasicMaterial({ color: '#fff6b0', transparent: true, opacity: 0.55, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false })
   );
   g.add(ring);
-  g.userData.ring = ring;
   return g;
 }
 
@@ -94,6 +102,11 @@ export class Pickups {
   addCoin(z, lane, y = 0.9) {
     if (this.coins.length >= MAX_COINS) return;
     this.coins.push({ z, x: CONFIG.LANES[lane], y, taken: false, mag: false });
+  }
+
+  // One of each power-up, for the warm-up in the first frame (World.warm).
+  warmupMeshes() {
+    return Object.keys(POWER_INFO).map(powerMesh);
   }
 
   addPower(type, z, lane, y = 1.1) {

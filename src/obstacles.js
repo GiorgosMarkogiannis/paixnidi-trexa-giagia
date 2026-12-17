@@ -1,6 +1,6 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CONFIG } from './config.js';
-import { pick } from './util.js';
+import { pick, shadeByHeight, nearGround, canvasTexture } from './util.js';
 import { sceneryMat } from './models_city.js';
 import * as MO from './models_obstacles.js';
 
@@ -12,44 +12,92 @@ import * as MO from './models_obstacles.js';
     vehicle -> change lane, or stand on top (top = roof height)
     ramp    -> walk up onto the buses
   y0/y1: vertical body collider. ball: vertical range the ball can hit (null = ball passes under).
+  sh: size of the soft shadow on the road under it [width, length].
 */
 export const TYPES = {
-  fence:    { kind: 'low', len: 0.4, y0: 0, y1: 0.95, breakable: true, ball: [0, 0.95], debris: ['#f4f1e8', '#3f7f46'] },
-  crates:   { kind: 'low', len: 0.6, y0: 0, y1: 0.95, breakable: true, ball: [0, 0.95], debris: ['#c78d4a', '#9a6533', '#ff9a1f'] },
-  pots:     { kind: 'low', len: 0.5, y0: 0, y1: 0.9, breakable: true, ball: [0, 0.9], debris: ['#c4622d', '#3e8e3a', '#6b3b1f'] },
-  bin:      { kind: 'low', len: 0.8, y0: 0, y1: 0.9, breakable: true, ball: [0, 0.9], debris: ['#2f7d32', '#1d5a20', '#222222'] },
-  worksign: { kind: 'mid', len: 0.4, y0: 0.95, y1: 1.65, breakable: true, ball: [0, 1.65], debris: ['#e53935', '#ffffff', '#555555'] },
+  fence:    { kind: 'low', len: 0.4, y0: 0, y1: 0.95, breakable: true, ball: [0, 0.95], debris: ['#f4f1e8', '#3f7f46'], sh: [2.1, 0.8] },
+  crates:   { kind: 'low', len: 0.6, y0: 0, y1: 0.95, breakable: true, ball: [0, 0.95], debris: ['#c78d4a', '#9a6533', '#ff9a1f'], sh: [2.1, 1.0] },
+  pots:     { kind: 'low', len: 0.5, y0: 0, y1: 0.9, breakable: true, ball: [0, 0.9], debris: ['#c4622d', '#3e8e3a', '#6b3b1f'], sh: [2.1, 0.9] },
+  bin:      { kind: 'low', len: 0.8, y0: 0, y1: 0.9, breakable: true, ball: [0, 0.9], debris: ['#2f7d32', '#1d5a20', '#222222'], sh: [2.0, 1.3] },
+  worksign: { kind: 'mid', len: 0.4, y0: 0.95, y1: 1.65, breakable: true, ball: [0, 1.65], debris: ['#e53935', '#ffffff', '#555555'], sh: [2.1, 0.8] },
   laundry:  { kind: 'high', len: 0.3, y0: 1.05, y1: 2.7, breakable: false, ball: null },
   scaffold: { kind: 'high', len: 0.7, y0: 1.05, y1: 3.25, breakable: false, ball: null },
-  moto:     { kind: 'low', len: 1.8, y0: 0, y1: 1.75, breakable: false, ball: [0, 1.75], debris: ['#d63031', '#0984e3', '#1c1c1c'] },
-  car:      { kind: 'vehicle', len: 3.8, top: 1.45, breakable: false, ball: [0, 1.45], debris: ['#9aa3ad', '#2c3e50', '#1c1c1c'] },
-  taxi:     { kind: 'vehicle', len: 3.8, top: 1.45, breakable: false, ball: [0, 1.45], debris: ['#f5c518', '#2c3e50', '#1c1c1c'] },
-  van:      { kind: 'vehicle', len: 4.6, top: 2.2, breakable: false, ball: [0, 2.2], debris: ['#f2f2f2', '#2f80ed', '#1c1c1c'] },
-  kiosk:    { kind: 'vehicle', len: 2.0, top: 2.78, breakable: false, ball: [0, 2.78], debris: ['#2e7d4f', '#f1c40f', '#e74c3c'] },
-  bus:      { kind: 'vehicle', len: 10, top: 3.02, hw: 1.15, breakable: false, ball: [0, 3.02], debris: ['#1f63c6', '#f4f4f4', '#2c3e50'] },
+  moto:     { kind: 'low', len: 1.8, y0: 0, y1: 1.75, breakable: false, ball: [0, 1.75], debris: ['#d63031', '#0984e3', '#1c1c1c'], sh: [1.1, 2.3] },
+  car:      { kind: 'vehicle', len: 3.8, top: 1.45, breakable: false, ball: [0, 1.45], debris: ['#9aa3ad', '#2c3e50', '#1c1c1c'], sh: [2.35, 4.4] },
+  taxi:     { kind: 'vehicle', len: 3.8, top: 1.45, breakable: false, ball: [0, 1.45], debris: ['#f5c518', '#2c3e50', '#1c1c1c'], sh: [2.35, 4.4] },
+  van:      { kind: 'vehicle', len: 4.6, top: 2.2, breakable: false, ball: [0, 2.2], debris: ['#f2f2f2', '#2f80ed', '#1c1c1c'], sh: [2.45, 5.2] },
+  kiosk:    { kind: 'vehicle', len: 2.0, top: 2.78, breakable: false, ball: [0, 2.78], debris: ['#2e7d4f', '#f1c40f', '#e74c3c'], sh: [2.3, 2.5] },
+  bus:      { kind: 'vehicle', len: 10, top: 3.02, hw: 1.15, breakable: false, ball: [0, 3.02], debris: ['#1f63c6', '#f4f4f4', '#2c3e50'], sh: [2.85, 10.6] },
   ramp:     { kind: 'ramp', len: 6, top: 3.02, hw: 1.05, breakable: false, ball: [0, 3.02], solid: true },
 };
+
+// Soft-edged rectangle for the shadows under obstacles (black, alpha fades at the edges).
+function softRectTexture() {
+  return canvasTexture(64, 64, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const dx = Math.max(0, Math.abs(((i + 0.5) / w) * 2 - 1) - 0.5);
+        const dy = Math.max(0, Math.abs(((j + 0.5) / h) * 2 - 1) - 0.5);
+        const a = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy) / 0.5);
+        img.data[(j * w + i) * 4 + 3] = Math.round(255 * a * a * (3 - 2 * a));
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  });
+}
+
+const MAX_SHADOWS = 48;
+const _sm = new THREE.Matrix4();
 
 export class Obstacles {
   constructor(scene) {
     this.scene = scene;
     this.active = [];
+    // darker where they touch the ground (baked into the colours, free to draw)
+    const ao = (g) => shadeByHeight(g, nearGround(0.66, 0.9));
+    // Every shape is built once; each obstacle on the street shares one of them.
+    this.shapes = [];
+    const one = (g) => this.some([g]);
+    const sign = MO.buildWorksign();
     this.make = {
-      fence: (() => { const g = MO.buildFence(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      crates: (() => { const g = MO.buildCrates(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      pots: (() => { const g = MO.buildPots(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      bin: (() => { const g = MO.buildFallenBin(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      worksign: () => MO.buildWorksign(),
-      laundry: (() => { const g = MO.buildLaundry(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      scaffold: (() => { const g = MO.buildScaffold(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      moto: (() => { const g = MO.buildMoto(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      car: (() => { const gs = MO.CAR_COLORS.map((c) => MO.buildCar(c)); return () => new THREE.Mesh(pick(gs), sceneryMat); })(),
-      taxi: (() => { const g = MO.buildCar('#f5c518', true); return () => new THREE.Mesh(g, sceneryMat); })(),
-      van: (() => { const gs = [MO.buildVan('#f2f2f2', '#2f80ed'), MO.buildVan('#f2f2f2', '#e67e22'), MO.buildVan('#dfe6e9', '#27ae60')]; return () => new THREE.Mesh(pick(gs), sceneryMat); })(),
-      kiosk: (() => { const g = MO.buildKiosk(); return () => new THREE.Mesh(g, sceneryMat); })(),
-      bus: (() => { const gs = MO.BUS_COLORS.map((c) => MO.buildBus(c)); return () => new THREE.Mesh(pick(gs), sceneryMat); })(),
-      ramp: (() => { const g = MO.buildRamp(6, 3.02); return () => new THREE.Mesh(g, sceneryMat); })(),
+      fence: one(ao(MO.buildFence())),
+      crates: one(ao(MO.buildCrates())),
+      pots: one(ao(MO.buildPots())),
+      bin: one(ao(MO.buildFallenBin())),
+      worksign: () => sign.clone(),
+      laundry: one(ao(MO.buildLaundry())),
+      scaffold: one(ao(MO.buildScaffold())),
+      moto: one(ao(MO.buildMoto())),
+      car: this.some(MO.CAR_COLORS.map((c) => ao(MO.buildCar(c)))),
+      taxi: one(ao(MO.buildCar('#f5c518', true))),
+      van: this.some([MO.buildVan('#f2f2f2', '#2f80ed'), MO.buildVan('#f2f2f2', '#e67e22'), MO.buildVan('#dfe6e9', '#27ae60')].map(ao)),
+      kiosk: one(ao(MO.buildKiosk())),
+      bus: this.some(MO.BUS_COLORS.map((c) => ao(MO.buildBus(c)))),
+      ramp: one(MO.buildRamp(6, 3.02)),
     };
+    // Soft shadows on the road under the obstacles: all of them in ONE draw call.
+    const sg = new THREE.PlaneGeometry(1, 1);
+    sg.rotateX(-Math.PI / 2);
+    this.shadows = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({
+      map: softRectTexture(), color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false,
+    }), MAX_SHADOWS);
+    this.shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shadows.frustumCulled = false;
+    this.shadows.renderOrder = 1;
+    this.shadows.count = 0;
+    scene.add(this.shadows);
+  }
+
+  // A maker that picks one of these shapes at random.
+  some(gs) {
+    this.shapes.push(...gs);
+    return () => new THREE.Mesh(pick(gs), sceneryMat);
+  }
+
+  // One of every shape, for the warm-up in the first frame (World.warm).
+  warmupMeshes() {
+    return [...this.shapes.map((g) => new THREE.Mesh(g, sceneryMat)), this.make.worksign()];
   }
 
   add(type, lane, z0, opts = {}) {
@@ -74,10 +122,12 @@ export class Obstacles {
   clear() {
     for (const o of this.active) this.scene.remove(o.mesh);
     this.active = [];
+    this.shadows.count = 0;
   }
 
   update(dt, dist) {
     let removed = false;
+    let n = 0;
     for (const o of this.active) {
       if (o.vel) o.z0 -= o.vel * dt;
       o.mesh.position.z = dist - (o.z0 + o.len / 2);
@@ -86,7 +136,13 @@ export class Obstacles {
         o.broken = true;
       }
       if (o.broken) removed = true;
+      else if (o.def.sh && o.mesh.visible && n < MAX_SHADOWS) {
+        _sm.makeScale(o.def.sh[0], 1, o.def.sh[1]).setPosition(o.x, 0.02, o.mesh.position.z);
+        this.shadows.setMatrixAt(n++, _sm);
+      }
     }
+    this.shadows.count = n;
+    if (n) this.shadows.instanceMatrix.needsUpdate = true;
     if (removed) this.active = this.active.filter((o) => !o.broken);
   }
 

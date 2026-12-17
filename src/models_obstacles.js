@@ -1,5 +1,5 @@
 import * as THREE from '../lib/three.module.min.js';
-import { GeoBuilder, canvasTexture, pick, rand } from './util.js';
+import { GeoBuilder, canvasTexture, pick, rand, shadeByHeight, nearGround } from './util.js';
 import { sceneryMat } from './models_city.js';
 
 // Every model: centred at x=0 and z=0 (along its length), standing on y=0, front facing +z.
@@ -230,7 +230,7 @@ export function buildWorksign() {
     b.box(0.08, 1.7, 0.08, '#555555', { x, y: 0.85, z: -0.12, rx: 0.12 });
   }
   b.box(1.9, 0.72, 0.06, '#ffffff', { y: 1.28, z: 0.17 });
-  g.add(new THREE.Mesh(b.build(), sceneryMat));
+  g.add(new THREE.Mesh(shadeByHeight(b.build(), nearGround(0.66, 0.9)), sceneryMat));
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 0.68), getWorksignMat());
   face.position.set(0, 1.28, 0.205);
   g.add(face);

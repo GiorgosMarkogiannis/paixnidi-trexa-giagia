@@ -1,6 +1,6 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CONFIG } from './config.js';
-import { rand, pick, chance, canvasTexture, damp } from './util.js';
+import { rand, pick, chance, canvasTexture, damp, shadeByHeight, nearGround } from './util.js';
 import * as M from './models_city.js';
 import { buildKiosk } from './models_obstacles.js';
 
@@ -115,7 +115,7 @@ export class World {
       scooters: ['#d63031', '#0984e3', '#f1c40f', '#ffffff'].map((c) => M.buildScooter(c)),
       bin: M.buildStreetBin(),
       bench: M.buildBench(),
-      kiosk: buildKiosk(),
+      kiosk: shadeByHeight(buildKiosk(), nearGround(0.66, 0.9)),
     };
     // Ready-made stretches of street for each side; the street is a random row of them.
     this.kinds = { L: [], R: [] };
@@ -125,13 +125,8 @@ export class World {
     }
     // Send every stretch to the graphics card during the first frame (drawn once,
     // out of sight), so none of them causes a hiccup when it first comes into view.
-    this.warmup = [...this.kinds.L, ...this.kinds.R].map((k) => {
-      const m = new THREE.Mesh(k.geom, M.sceneryMat);
-      m.position.set(0, -60, 900);
-      m.frustumCulled = false;
-      scene.add(m);
-      return m;
-    });
+    this.warmup = [];
+    this.warm([...this.kinds.L, ...this.kinds.R].map((k) => new THREE.Mesh(k.geom, M.sceneryMat)));
     this.house = new StartHouse(scene);
     this.reset();
   }
@@ -157,11 +152,22 @@ export class World {
     }
   }
 
+  // Draw these in the next frame, out of sight, so their shapes, pictures and
+  // shaders are on the graphics card before they are needed (see endWarmup).
+  warm(objs) {
+    for (const o of objs) {
+      o.position.set(0, -60, 900);
+      o.traverse((m) => { m.frustumCulled = false; m.visible = true; });
+      this.scene.add(o);
+      this.warmup.push(o);
+    }
+  }
+
   // Called right after a frame is drawn: the warm-up copies are needed only once.
   endWarmup() {
-    if (!this.warmup) return;
+    if (!this.warmup.length) return;
     for (const m of this.warmup) this.scene.remove(m);
-    this.warmup = null;
+    this.warmup = [];
   }
 
   update(dist, dt) {
@@ -212,6 +218,18 @@ export class World {
     this.roadTex = canvasTexture(256, 256, (ctx, w, h) => {
       ctx.fillStyle = '#56595f';
       ctx.fillRect(0, 0, w, h);
+      // darker tyre tracks along each lane, and darker gutters by the kerbs
+      const band = (u, half, alpha) => {
+        const g = ctx.createLinearGradient((u - half) * w, 0, (u + half) * w, 0);
+        g.addColorStop(0, 'rgba(24,26,30,0)');
+        g.addColorStop(0.5, `rgba(24,26,30,${alpha})`);
+        g.addColorStop(1, 'rgba(24,26,30,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect((u - half) * w, 0, half * 2 * w, h);
+      };
+      for (const lane of [0.2, 0.5, 0.8]) for (const d of [-0.085, 0.085]) band(lane + d, 0.04, 0.2);
+      band(0, 0.07, 0.35);
+      band(1, 0.07, 0.35);
       for (let i = 0; i < 1500; i++) {
         const v = (70 + Math.random() * 40) | 0;
         ctx.fillStyle = `rgb(${v},${v},${v + 4})`;
@@ -247,14 +265,18 @@ export class World {
     this.walkTex.wrapS = this.walkTex.wrapT = THREE.RepeatWrapping;
     this.walkTex.anisotropy = aniso;
     this.walkTex.repeat.set(3 / this.walkTile, GROUND_LEN / this.walkTile);
+    // The sun comes from the left: the buildings on the left throw their shade
+    // on the left pavement, so it is a little darker and cooler.
     const walkMat = new THREE.MeshLambertMaterial({ map: this.walkTex });
+    const walkShade = new THREE.MeshLambertMaterial({ map: this.walkTex, color: '#c9cfd9' });
     const curbMat = new THREE.MeshLambertMaterial({ color: '#e9e5db' });
+    const curbShade = new THREE.MeshLambertMaterial({ color: '#bfc3c9' });
     for (const s of [-1, 1]) {
-      const walk = new THREE.Mesh(new THREE.PlaneGeometry(3, GROUND_LEN), walkMat);
+      const walk = new THREE.Mesh(new THREE.PlaneGeometry(3, GROUND_LEN), s < 0 ? walkShade : walkMat);
       walk.rotation.x = -Math.PI / 2;
       walk.position.set(s * 5.5, 0.15, 80 - GROUND_LEN / 2);
       this.scene.add(walk);
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.17, GROUND_LEN), curbMat);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.17, GROUND_LEN), s < 0 ? curbShade : curbMat);
       curb.position.set(s * 4.0, 0.085, 80 - GROUND_LEN / 2);
       this.scene.add(curb);
     }

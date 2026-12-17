@@ -1,6 +1,6 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CONFIG } from './config.js';
-import { damp, lerp, clamp, easeInOut } from './util.js';
+import { damp, lerp, clamp, easeInOut, seeded } from './util.js';
 import { World } from './world.js';
 import { Obstacles } from './obstacles.js';
 import { Pickups, POWER_INFO } from './pickups.js';
@@ -17,6 +17,8 @@ import * as LB from './leaderboard.js';
 const params = new URLSearchParams(location.search);
 const TEST = params.get('test');
 const GOD = params.has('god');
+// Test pages: &seed=N makes the street and obstacles the same every time (for screenshots).
+if (TEST && params.has('seed')) Math.random = seeded(Number(params.get('seed')) || 1);
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _a = new THREE.Vector3();
@@ -102,6 +104,10 @@ class Game {
     this.spawner = new Spawner(this);
     this.player = new Player(this, LB.profile.char);
     this.chaser = new Chaser(this);
+    // Things that only show up later in a run are drawn once in the first frame, so
+    // their first appearance doesn't freeze the game while the GPU gets them ready.
+    const warn = this.chaser.warn.clone();
+    this.world.warm([...this.obstacles.warmupMeshes(), ...this.pickups.warmupMeshes(), warn]);
 
     this.bindUI();
     addEventListener('resize', () => this.resize());
