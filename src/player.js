@@ -1,19 +1,45 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CONFIG } from './config.js';
-import { Kid, createBall } from './characters.js';
+import { Kid, Sugar, createBall } from './characters.js';
 import { damp, clamp, lerp, makeShadow } from './util.js';
 
 export class Player {
   constructor(game, style) {
     this.g = game;
-    this.kid = new Kid(style);
-    game.scene.add(this.kid.root);
     this.ball = createBall(0.2);
     game.scene.add(this.ball);
     this.shadow = makeShadow(0.5, 0.35);
     this.ballShadow = makeShadow(0.24, 0.3);
     game.scene.add(this.shadow, this.ballShadow);
+    this.setCharacter(style);
     this.reset();
+  }
+
+  // 'boy' / 'girl': the kid with the ball. 'sugar': the dog, without a ball.
+  // `this.kid` is always the character on screen, kid or dog.
+  setCharacter(style) {
+    const sugar = style === 'sugar';
+    let next;
+    if (sugar) {
+      if (!this.sugar) this.sugar = new Sugar();
+      next = this.sugar;
+    } else {
+      if (!this.human) this.human = new Kid(style);
+      else if (this.human.style !== style) this.human.setStyle(style);
+      next = this.human;
+    }
+    if (next !== this.kid) {
+      if (this.kid) {
+        next.root.position.copy(this.kid.root.position);
+        next.root.rotation.copy(this.kid.root.rotation);
+        this.g.scene.remove(this.kid.root);
+      }
+      this.g.scene.add(next.root);
+      this.kid = next;
+    }
+    this.isSugar = sugar;
+    this.ball.visible = !sugar;
+    this.ballShadow.visible = !sugar;
   }
 
   reset() {
@@ -28,7 +54,8 @@ export class Player {
     this.jumpBuffer = 0;
     this.rollBuffer = 0;
     this.stumbleCool = 0;
-    this.ballState = 'held';
+    this.barkCool = 0;
+    this.ballState = this.isSugar ? 'none' : 'held';
     this.bx = 0; this.by = 0.2; this.bz = -0.55;
     this.bTrack = 0; this.bLane = 1; this.ballTravel = 0;
     this.kid.root.position.set(0, 0, 0);
@@ -76,6 +103,7 @@ export class Player {
   }
 
   kick() {
+    if (this.isSugar) { this.bark(); return; }
     if (this.ballState !== 'held') return;
     const g = this.g;
     this.ballState = 'fly';
@@ -86,6 +114,14 @@ export class Player {
     this.ballTravel = 0;
     this.kid.kick();
     g.sound.play('kick');
+  }
+
+  // Sugar has no ball: the kick button (a tap on phones) makes her bark, just for fun.
+  bark() {
+    if (this.barkCool > 0) return;
+    this.barkCool = 0.35;
+    this.kid.bark();
+    this.g.sound.play('bark1');
   }
 
   startReturn() {
@@ -106,6 +142,7 @@ export class Player {
     if (this.rollBuffer > 0) this.rollBuffer -= dt;
     if (this.rollT > 0) this.rollT = Math.max(0, this.rollT - dt);
     if (this.stumbleCool > 0) this.stumbleCool -= dt;
+    if (this.barkCool > 0) this.barkCool -= dt;
 
     const ground = g.obstacles.groundAt(this.x, g.dist, this.y);
     if (this.grounded) {
@@ -127,18 +164,27 @@ export class Player {
     this.ground = ground;
 
     const mode = !this.grounded ? 'jump' : this.rollT > 0 ? 'roll' : 'run';
-    this.kid.update(dt, mode, { speed: g.speed, rollP: 1 - this.rollT / CONFIG.ROLL_TIME });
+    this.kid.update(dt, mode, { speed: g.speed, rollP: 1 - this.rollT / CONFIG.ROLL_TIME, vy: this.vy });
     this.kid.root.position.set(this.x, this.y, 0);
     this.kid.root.rotation.z = (this.x - tx) * 0.1;
-    this.kid.root.rotation.y = 0;
+    // the dog turns its nose a little towards the lane it is going to
+    this.kid.root.rotation.y = this.isSugar ? clamp((this.x - tx) * 0.22, -0.3, 0.3) : 0;
     this.placeShadow();
-    this.updateBall(dt);
+    if (!this.isSugar) this.updateBall(dt);
   }
 
   placeShadow() {
     const h = this.y - this.ground;
-    this.shadow.position.set(this.x, this.ground + 0.02, 0.05);
-    this.shadow.scale.setScalar(Math.max(0.45, 1 - h * 0.18));
+    const s = Math.max(0.45, 1 - h * 0.18);
+    const z = this.kid.root.position.z;
+    if (this.isSugar) {
+      // the dog is long: a longer shadow under its body
+      this.shadow.position.set(this.x, this.ground + 0.02, z + 0.3);
+      this.shadow.scale.set(s * 1.05, s * 1.75, 1);
+    } else {
+      this.shadow.position.set(this.x, this.ground + 0.02, z + 0.05);
+      this.shadow.scale.setScalar(s);
+    }
   }
 
   updateBall(dt) {
@@ -198,7 +244,9 @@ export class Player {
     this.kid.update(dt, mode, {});
     this.kid.root.position.set(this.x, this.y, kind === 'crash' && t < 0.55 ? Math.min(0.6, t * 2) : 0.3);
     this.kid.root.rotation.z = 0;
+    this.kid.root.rotation.y = 0;
     this.placeShadow();
+    if (this.isSugar) return;
     if (this.ballState === 'held') {
       this.ballState = 'loose';
       this.bvx = 1.5; this.bvy = 3; this.bvz = -2;

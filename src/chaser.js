@@ -53,11 +53,15 @@ export class Chaser {
     this.setVisible(false);
   }
 
+  // Playing as Sugar (the dog): grandma chases alone, without her dog.
+  get solo() { return this.g.player.isSugar; }
+
   setVisible(v) {
+    const dog = v && !this.solo;
     this.grandma.root.visible = v;
-    this.dog.root.visible = v;
+    this.dog.root.visible = dog;
     this.gShadow.visible = v;
-    this.dShadow.visible = v;
+    this.dShadow.visible = dog;
   }
 
   // Intro: grandma and dog appear in the broken window.
@@ -110,25 +114,30 @@ export class Chaser {
     const g = this.g;
     const p = g.player;
     this.danger = Math.max(0, this.danger - dt);
+    const solo = this.solo;
     const target = this.danger > 0 ? 2.6 : 17;
     this.dist = damp(this.dist, target, this.danger > 0 ? 2.5 : 0.5, dt);
     this.x = damp(this.x, p.x, 3.5, dt);
     const vis = this.dist < 10;
     this.setVisible(vis);
-    const gx = this.x + 0.35, gz = this.dist;
-    const dx = this.x - 0.6, dz = this.dist - 0.7;
+    // Sugar is shorter than grandma: grandma runs more to the side, so she does
+    // not hide the dog from the camera.
+    const gx = this.x + (solo ? 0.75 : 0.35), gz = this.dist;
     this.grandma.root.position.set(gx, 0, gz);
-    this.dog.root.position.set(dx, 0, dz);
     this.grandma.root.rotation.y = 0;
-    this.dog.root.rotation.y = 0;
     const throwing = this.sl.state === 'warn';
     this.grandma.update(dt, throwing ? 'throw' : 'run', { speed: g.speed, p: this.sl.t / 1.0 });
-    this.dog.update(dt, 'run', { speed: g.speed });
     this.gShadow.position.set(gx, 0.02, gz);
-    this.dShadow.position.set(dx, 0.02, dz);
+    if (!solo) {
+      const dx = this.x - 0.6, dz = this.dist - 0.7;
+      this.dog.root.position.set(dx, 0, dz);
+      this.dog.root.rotation.y = 0;
+      this.dog.update(dt, 'run', { speed: g.speed });
+      this.dShadow.position.set(dx, 0.02, dz);
+    }
 
     // now and then the dog barks while it is close (sound only, no speech bubbles)
-    if (vis) {
+    if (vis && !solo) {
       this.talkT -= dt;
       if (this.talkT <= 0) {
         this.talkT = rand(3.5, 6);
@@ -212,6 +221,7 @@ export class Chaser {
   }
 
   updateCatch(dt, p, t) {
+    if (this.solo) { this.updateCatchSugar(dt, p); return; }
     const gy = p.y;
     const gx = p.x + 0.62, gz = 0.3 + 0.45;
     const dx = p.x - 0.75, dz = 0.2;
@@ -231,6 +241,22 @@ export class Chaser {
       this.dog.bark();
       this.g.sound.play('bark1');
     }
+    this.updateSlipperIdle(dt);
+  }
+
+  // Sugar caught: grandma stands beside her and scolds her with the slipper up.
+  updateCatchSugar(dt, p) {
+    const gy = p.y;
+    const gx = p.x + 0.85, gz = 0.9;
+    this.dist = damp(this.dist, gz, 6, dt);
+    const gp = this.grandma.root.position;
+    gp.set(damp(gp.x, gx, 6, dt), gy, this.dist);
+    const close = Math.abs(this.dist - gz) < 0.4;
+    this.grandma.root.rotation.y = damp(this.grandma.root.rotation.y, close ? 0.55 : 0, 5, dt);
+    this.grandma.update(dt, close ? 'scold' : 'run', { speed: 10 });
+    this.gShadow.position.set(gp.x, gy + 0.02, gp.z);
+    this.catchT += dt;
+    if (this.catchT >= 0.75 && this.catchT - dt < 0.75) this.g.sound.play('whine');
     this.updateSlipperIdle(dt);
   }
 

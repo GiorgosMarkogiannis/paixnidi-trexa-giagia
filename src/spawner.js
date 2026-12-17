@@ -66,7 +66,10 @@ export class Spawner {
 
   maybePower(Z, lane) {
     if (Z < this.nextPower) return;
-    const type = weighted([['magnet', 0.3], ['fire', 0.25], ['spring', 0.2], ['x2', 0.25]]);
+    // Sugar has no ball, so no fire ball for her
+    const type = weighted(this.g.player.isSugar
+      ? [['magnet', 0.35], ['spring', 0.3], ['x2', 0.35]]
+      : [['magnet', 0.3], ['fire', 0.25], ['spring', 0.2], ['x2', 0.25]]);
     this.g.pickups.addPower(type, Z, lane);
     this.nextPower = Z + rand(420, 720);
   }

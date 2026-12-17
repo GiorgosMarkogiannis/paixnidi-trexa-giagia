@@ -258,7 +258,7 @@ export class Grandma {
     this._dir = new THREE.Vector3();
   }
 
-  // modes: idle, run, window, throw, catch
+  // modes: idle, run, window, throw, catch, scold
   update(dt, mode, o = {}) {
     this.t += dt;
     let legL = 0, legR = 0, armL = 0.1, armR = 0.1, armLz = -0.12, armRz = 0.12;
@@ -284,6 +284,12 @@ export class Grandma {
     } else if (mode === 'catch') {
       armR = 2.5 + Math.sin(this.t * 14) * 0.3; armRz = 0.25;
       reach = true; headX = 0.15;
+      wob = Math.sin(this.t * 10) * 0.04;
+    } else if (mode === 'scold') {
+      // caught Sugar: the slipper up, the other hand on the hip, shaking her head
+      armR = 2.55 + Math.sin(this.t * 15) * 0.35; armRz = 0.2;
+      armL = -0.3; armLz = -0.75; headX = -0.3;
+      headY = Math.sin(this.t * 6) * 0.18;
       wob = Math.sin(this.t * 10) * 0.04;
     } else {
       armL = Math.sin(this.t * 2) * 0.05;
@@ -431,10 +437,14 @@ export class Dog {
 
   bark() { this.barkT = 0.5; }
 
-  // modes: idle, run, window
+  // modes: idle, run, window (the chasing dog); jump, duck, fall, sit, play (Sugar)
   update(dt, mode, o = {}) {
     this.t += dt;
-    let front = 0, back = 0, pitch = 0, y = 0.36, tailZ = Math.sin(this.t * 16) * 0.45, headX = 0, jaw = 0;
+    const t = this.t;
+    let front = 0, back = 0, pitch = 0, y = 0.36, roll = 0, jaw = 0, rate = 25;
+    let headX = 0, headY = 0.25, headZ = -0.38, tilt = 0;
+    let tailX = 0.22, tailZ = Math.sin(t * 16) * 0.45;
+    let pair = 0.8; // the second leg of each pair moves a little less
     if (mode === 'run') {
       this.phase += dt * (13 + (o.speed || 13) * 0.35);
       const s = Math.sin(this.phase);
@@ -446,23 +456,95 @@ export class Dog {
       headX = -pitch * 0.8;
     } else if (mode === 'window') {
       pitch = 0.55; front = 1.1; headX = -0.35;
+    } else if (mode === 'jump') {
+      // stretched out like a leaping dog: nose up on the way up, down on the way down
+      pitch = clamp((o.vy || 0) * 0.025, -0.3, 0.3);
+      front = 1.15; back = -1.05; pair = 0.92; headX = -pitch * 0.6;
+      tailX = 0.9; tailZ = Math.sin(t * 20) * 0.2;
+    } else if (mode === 'duck') {
+      // flat on the belly with the legs stretched out and the head low, to get under things
+      y = 0.2; pitch = -0.04; front = 1.3; back = -1.3; pair = 1;
+      headY = 0.09; headZ = -0.45; headX = 0.12;
+      tailX = 1.25; tailZ = 0; rate = 45;
+    } else if (mode === 'fall') {
+      // knocked over onto its side
+      y = 0.24; roll = 1.35; front = 0.7; back = -0.5; headX = 0.25; tailZ = 0;
+    } else if (mode === 'sit') {
+      // caught: sits down with the head low and the tail down
+      y = 0.28; pitch = 0.55; front = -0.55; back = 0.95; pair = 1; headX = -0.85;
+      tailX = 1.05; tailZ = Math.sin(t * 3) * 0.12;
+    } else if (mode === 'play') {
+      // menu: a play bow, then a few happy hops with the head tilted
+      const c = t % 3;
+      if (c < 1.3) {
+        y = 0.3; pitch = -0.32; front = 1.2; back = 0.32; pair = 1; headX = 0.5;
+        tailX = -0.15; tailZ = Math.sin(t * 24) * 0.6;
+      } else {
+        const h = Math.max(0, Math.sin((c - 1.3) * 7.4));
+        y = 0.36 + h * 0.08; front = h * 0.5; back = -h * 0.4; pair = 1;
+        tilt = Math.sin((c - 1.3) * 2.2) * 0.35;
+        tailX = -0.05; tailZ = Math.sin(t * 22) * 0.55;
+      }
     }
     if (this.barkT > 0) {
       this.barkT -= dt;
       jaw = -0.55 * Math.abs(Math.sin(this.barkT * 18));
       headX -= 0.2 * Math.abs(Math.sin(this.barkT * 18));
-      if (mode !== 'run' && mode !== 'window') y += Math.abs(Math.sin(this.barkT * 9)) * 0.06;
+      if (mode === 'idle') y += Math.abs(Math.sin(this.barkT * 9)) * 0.06;
     }
-    const k = 1 - Math.exp(-dt * 25);
+    const k = 1 - Math.exp(-dt * rate);
     this.legs[0].rotation.x += (front - this.legs[0].rotation.x) * k;
-    this.legs[1].rotation.x += (front * 0.8 - this.legs[1].rotation.x) * k;
+    this.legs[1].rotation.x += (front * pair - this.legs[1].rotation.x) * k;
     this.legs[2].rotation.x += (back - this.legs[2].rotation.x) * k;
-    this.legs[3].rotation.x += (back * 0.8 - this.legs[3].rotation.x) * k;
+    this.legs[3].rotation.x += (back * pair - this.legs[3].rotation.x) * k;
     this.body.rotation.x += (pitch - this.body.rotation.x) * k;
+    this.body.rotation.z += (roll - this.body.rotation.z) * k;
     this.body.position.y += (y - this.body.position.y) * k;
     this.head.rotation.x += (headX - this.head.rotation.x) * k;
+    this.head.rotation.z += (tilt - this.head.rotation.z) * k;
+    this.head.position.y += (headY - this.head.position.y) * k;
+    this.head.position.z += (headZ - this.head.position.z) * k;
+    this.tail.rotation.x += (tailX - this.tail.rotation.x) * k;
     this.tail.rotation.z += (tailZ - this.tail.rotation.z) * k;
     this.jaw.rotation.x += (jaw - this.jaw.rotation.x) * 0.6;
+  }
+}
+
+/* ===================================================================== */
+/*  Sugar: the same grey Cairn terrier as a playable character (no ball)  */
+/* ===================================================================== */
+// Bigger than the chasing dog, so it reads well on a phone: standing, the head
+// is above the low edge of the laundry lines and work signs, and when it ducks
+// everything stays below them. It uses the same jumps and collision box as the kids.
+const SUGAR_SCALE = 1.6;
+const SUGAR_MODES = { run: 'run', jump: 'jump', roll: 'duck', fall: 'fall', caught: 'sit', juggle: 'play' };
+
+export class Sugar {
+  constructor() {
+    this.root = new THREE.Group();
+    this.dog = new Dog();
+    this.dog.root.scale.setScalar(SUGAR_SCALE);
+    this.dog.root.position.z = 0.3; // the head at the front of the collision box, the body behind
+    this.root.add(this.dog.root);
+    this.style = 'sugar';
+    this.stumbleT = 0;
+  }
+
+  get phase() { return this.dog.phase; }
+  setStyle() {}
+  kick() { this.dog.bark(); }
+  bark() { this.dog.bark(); }
+  stumble() { this.stumbleT = 0.45; }
+
+  // Same modes as the kid: idle, run, jump, roll, fall, caught, juggle (menu).
+  update(dt, mode, o = {}) {
+    this.dog.update(dt, SUGAR_MODES[mode] || 'idle', o);
+    let wob = 0;
+    if (this.stumbleT > 0) {
+      this.stumbleT -= dt;
+      wob = Math.sin(this.dog.t * 38) * Math.max(0, this.stumbleT) * 0.7;
+    }
+    this.dog.root.rotation.z = wob;
   }
 }
 

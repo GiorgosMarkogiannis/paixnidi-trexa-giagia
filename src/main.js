@@ -161,7 +161,7 @@ class Game {
     $('toast').addEventListener('click', () => $('toast').classList.add('hidden'));
     document.querySelectorAll('.char-btn').forEach((b) => b.addEventListener('click', () => {
       LB.profile.char = b.dataset.char;
-      this.player.kid.setStyle(b.dataset.char);
+      this.player.setCharacter(b.dataset.char);
       this.updateCharBtns();
       this.sound.play('click');
     }));
@@ -171,6 +171,8 @@ class Game {
   updateMuteBtn() { this.ui.$('btn-mute').classList.toggle('muted', this.sound.muted); }
   updateCharBtns() {
     document.querySelectorAll('.char-btn').forEach((b) => b.classList.toggle('active', b.dataset.char === LB.profile.char));
+    // Sugar: no ball icon, and the hints say "bark" / "duck" instead of "kick" / "roll"
+    document.body.classList.toggle('sugar', this.player.isSugar);
   }
 
   onAction(a) {
@@ -326,12 +328,13 @@ class Game {
     this.camPos.set(2.3, 1.7, -3.4);
     this.camLook.set(-1.3, 1.6, 8);
     this.ui.$('btn-skip').classList.remove('hidden');
-    if (!withIntro) this.skipIntro(true);
+    // the intro is the story of the ball and the window: Sugar starts running at once
+    if (!withIntro || p.isSugar) this.skipIntro(true);
   }
 
   skipIntro(quick = false) {
     if (this.state !== 'intro' || this.introT >= T.cam) return;
-    this.world.house.shatter();
+    if (!this.player.isSugar) this.world.house.shatter();
     this.ev = { kick: 1, shatter: 1, granny: 1, dog: 1 };
     this.introT = T.cam;
     this.player.kid.root.rotation.y = 0;
@@ -451,12 +454,15 @@ class Game {
     const p = this.player;
     const ph = (this.menuT % 0.62) / 0.62;
     const h = 4 * ph * (1 - ph);
+    // the kid juggles the ball; Sugar plays (in the 'juggle' mode too, without a ball)
     p.kid.update(dt, 'juggle', { juggle: Math.max(0, 1 - h * 3) });
     p.kid.root.position.set(0, 0, 0);
     p.kid.root.rotation.set(0, 0, 0);
-    p.ball.position.set(0.14, 0.38 + h * 1.25, -0.42);
-    p.ball.rotation.x += dt * 4;
-    p.ballShadow.position.set(0.14, 0.02, -0.42);
+    if (!p.isSugar) {
+      p.ball.position.set(0.14, 0.38 + h * 1.25, -0.42);
+      p.ball.rotation.x += dt * 4;
+      p.ballShadow.position.set(0.14, 0.02, -0.42);
+    }
     p.placeShadow();
     // the kid on the right (landscape) or in the lower part (portrait), away from the menu
     if (this.camera.aspect < 0.9) {
@@ -497,7 +503,7 @@ class Game {
     });
     ev('run', T.run, () => {
       this.ui.banner('ΤΡΕΧΑ!', 1100);
-      p.ballState = 'held';
+      p.ballState = p.isSugar ? 'none' : 'held';
       this.ui.$('btn-skip').classList.add('hidden');
     });
 
@@ -553,7 +559,7 @@ class Game {
     if (t >= T.play) {
       this.state = 'play';
       this.quick = false;
-      this.introSeen = true;
+      if (!p.isSugar) this.introSeen = true; // Sugar never shows the kid's intro
       this.ui.hud(true);
       this.input.drain();
     }
@@ -726,6 +732,8 @@ class Game {
   /* ---------------- test helpers (?test=...) ---------------- */
   runTest(mode) {
     if (!LB.profile.name) LB.profile.name = 'Δοκιμή';
+    const ch = params.get('char'); // &char=sugar|girl|boy (not saved)
+    if (ch) { this.player.setCharacter(ch); this.player.reset(); this.updateCharBtns(); }
     const sim = parseFloat(params.get('sim') || '0');
     if (mode === 'showcase') { this.showcase(params.get('view') || 'front'); return; }
     if (mode === 'name') this.toName();

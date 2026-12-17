@@ -166,6 +166,10 @@ html, body {
 /* each device shows only its own controls */
 .hint-touch { display: none; }
 @media (pointer: coarse) { .hint-pc { display: none; } .hint-touch { display: block; } }
+/* playing as Sugar (the dog): no ball, other words in the hints */
+.for-sugar { display: none; }
+body.sugar .for-sugar { display: inline; }
+body.sugar .for-kid, body.sugar #ball-state { display: none; }
 /* the menu sits on the left (landscape) or at the top (portrait), so the kid juggling the ball stays visible */
 #screen-menu > .menu-box { margin: auto auto auto max(3vw, 8px); }
 @media (max-aspect-ratio: 9/10) {

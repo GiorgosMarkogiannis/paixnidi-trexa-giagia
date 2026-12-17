@@ -120,6 +120,10 @@ export class Sound {
         break;
       case 'bark': this.bark(0); this.bark(0.22); break;
       case 'bark1': this.bark(0); break;
+      case 'whine': // a sad little dog whimper (Sugar caught)
+        this.tone(980, 0.32, { type: 'sine', vol: 0.12, slideTo: 640, attack: 0.03 });
+        this.tone(920, 0.42, { type: 'sine', vol: 0.1, slideTo: 520, attack: 0.03, delay: 0.36 });
+        break;
       case 'powerup':
         [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.14, { type: 'square', vol: 0.09, delay: i * 0.07 }));
         break;
