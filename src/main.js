@@ -1,6 +1,6 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CONFIG } from './config.js';
-import { damp, lerp, clamp, easeInOut, pick } from './util.js';
+import { damp, lerp, clamp, easeInOut } from './util.js';
 import { World } from './world.js';
 import { Obstacles } from './obstacles.js';
 import { Pickups, POWER_INFO } from './pickups.js';
@@ -23,13 +23,41 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 // Intro timeline (seconds). `cam` is where "skip" jumps to.
-const T = { kick: 0.85, shatter: 1.4, granny: 1.75, dog: 2.05, zoomIn: 1.5, zoomOut: 2.4, oops: 2.75, turn: 2.85, cam: 3.2, door: 3.25, run: 3.3, play: 4.3 };
+const T = { kick: 0.85, shatter: 1.4, granny: 1.75, dog: 2.05, zoomIn: 1.5, zoomOut: 2.4, turn: 2.85, cam: 3.2, door: 3.25, run: 3.3, play: 4.3 };
+
+// True when the browser draws without a graphics card (software rendering, e.g.
+// "graphics acceleration" turned off). Then the game starts in a light mode.
+function softwareGL() {
+  if (params.has('soft')) return true;
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return false;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+  } catch (e) {
+    return false;
+  }
+}
+const SOFT = softwareGL();
+// Phones and tablets (a touch screen is the main input).
+const MOBILE = params.has('mobile') || (!!window.matchMedia && matchMedia('(pointer: coarse)').matches);
+if (SOFT) Object.assign(CONFIG, { FOG_NEAR: 35, FOG_FAR: 100, DECOR_AHEAD: 105 });
+else if (MOBILE) Object.assign(CONFIG, { FOG_NEAR: 60, FOG_FAR: 150, DECOR_AHEAD: 160 });
 
 class Game {
   constructor() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5, powerPreference: 'high-performance', preserveDrawingBuffer: !!TEST });
-    this.renderer.setPixelRatio(dpr);
+    // Phones: at most 1.5 pixels per screen point, with smoothed edges (cheap on
+    // phone graphics chips). Computers: up to 2.
+    const dpr = Math.min(window.devicePixelRatio || 1, MOBILE ? 1.5 : 2);
+    // Resolution scale; watchPerf() lowers it while frames are slow.
+    this.q = { ratio: SOFT ? 0.5 : dpr, min: SOFT ? 0.35 : 0.5, t: 0, n: 0, warm: 0, slow: 0, trial: null,
+      locked: !!TEST && !params.has('autoq') };
+    this.errors = 0;
+    this.renderer = new THREE.WebGLRenderer({ antialias: !SOFT && (MOBILE || dpr < 1.5), powerPreference: 'high-performance', preserveDrawingBuffer: !!TEST });
+    this.renderer.setPixelRatio(this.q.ratio);
     this.renderer.setSize(innerWidth, innerHeight);
     document.getElementById('game').appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
@@ -61,7 +89,7 @@ class Game {
     addEventListener('resize', () => this.resize());
     this.resize();
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play') this.pause(); });
-    const unlock = () => { this.sound.unlock(); this.sound.startMusic(); };
+    const unlock = () => this.sound.unlock();
     for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock);
     this.input.onAction((a) => this.onAction(a));
 
@@ -226,7 +254,7 @@ class Game {
   skipIntro(quick = false) {
     if (this.state !== 'intro' || this.introT >= T.cam) return;
     this.world.house.shatter();
-    this.ev = { kick: 1, shatter: 1, granny: 1, dog: 1, oops: 1 };
+    this.ev = { kick: 1, shatter: 1, granny: 1, dog: 1 };
     this.introT = T.cam;
     this.player.kid.root.rotation.y = 0;
     this.chaser.mode = 'hidden';
@@ -260,8 +288,6 @@ class Game {
     this.state = 'caught';
     this.catchT = 0;
     this.catchKind = kind;
-    this.ev.catchTalk = 0;
-    this.ev.ouch = 0;
     this.sound.play(kind === 'crash' ? 'crash' : 'stumble');
     this.shake = kind === 'crash' ? 0.6 : 0.3;
     this.player.vy = kind === 'crash' ? 4 : 0;
@@ -355,7 +381,7 @@ class Game {
     // the kid on the right (landscape) or in the lower part (portrait), away from the menu
     if (this.camera.aspect < 0.9) {
       this.camPos.set(1.2 + Math.sin(this.menuT * 0.35) * 0.4, 1.5, -4.6);
-      this.camLook.set(0.1, 2.3, 1.5);
+      this.camLook.set(0.1, 3.2, 1.5);
     } else {
       this.camPos.set(1.9 + Math.sin(this.menuT * 0.35) * 0.6, 1.55, -4.3);
       this.camLook.set(1.5, 1.15, 1.5);
@@ -380,16 +406,11 @@ class Game {
       this.ballAnim = { from: win.clone(), to: new THREE.Vector3(0.15, 0.2, 0.6), t: 0, dur: 0.6, arc: 1.2 };
       this.shake = 0.25;
     });
-    ev('granny', T.granny, () => {
-      this.chaser.showWindow(win);
-      this.ui.bubble('Το τζάμι μου!!!', () => this.chaser.headPos('grandma'), 1.9);
-    });
+    ev('granny', T.granny, () => this.chaser.showWindow(win));
     ev('dog', T.dog, () => {
       this.chaser.dog.bark();
       this.sound.play('bark');
-      this.ui.bubble('Γαβ! Γαβ!', () => this.chaser.headPos('dog'), 1.2, 'small');
     });
-    ev('oops', T.oops, () => this.ui.bubble('Ωχ!', () => kid.headTop.getWorldPosition(_a), 1.0));
     ev('door', T.door, () => {
       house.openDoor();
       this.chaser.exitDoor(house.doorPos(this.dist, _b));
@@ -500,14 +521,6 @@ class Game {
     this.pickups.update(dt, this, false);
     this.player.updateCaught(dt, this.catchKind, this.catchT);
     this.chaser.updateCatch(dt, this.player, this.catchT);
-    if (this.catchT > 0.7 && !this.ev.catchTalk) {
-      this.ev.catchTalk = 1;
-      this.ui.bubble(pick(['Σε έπιασα!', 'Πού πας, μπαγάσα;', 'Θα το πω στη μάνα σου!']), () => this.chaser.headPos('grandma'), 2.4);
-    }
-    if (this.catchT > 1.2 && !this.ev.ouch) {
-      this.ev.ouch = 1;
-      this.ui.bubble('Άουτς!', () => this.player.kid.headTop.getWorldPosition(_a), 1.4, 'small');
-    }
     this.catchCam(dt);
     this.scene.fog.near = damp(this.scene.fog.near, 25, 2, dt);
     this.scene.fog.far = damp(this.scene.fog.far, 90, 2, dt);
@@ -546,9 +559,64 @@ class Game {
 
   /* ---------------- loop ---------------- */
   frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    if (!this.frozen) this.update(dt);
-    this.render();
+    const raw = this.clock.getDelta();
+    const dt = Math.min(raw, 0.05);
+    // An error must never stop the game loop (that would freeze the screen for good).
+    try {
+      if (!this.frozen) this.update(dt);
+      this.render();
+      this.errors = 0;
+    } catch (e) {
+      this.onError(e);
+    }
+    this.watchPerf(raw);
+  }
+
+  onError(e) {
+    this.errors++;
+    if (this.errors <= 3) {
+      console.error(e);
+      if (window.__report) window.__report('FRAME: ' + ((e && e.stack) || e));
+    }
+    // Errors on every frame: end the run, so the player gets the game-over screen
+    // and can start again instead of looking at a frozen picture.
+    if (this.errors >= 3 && (this.state === 'play' || this.state === 'intro' || this.state === 'caught')) {
+      this.errors = 0;
+      try { this.gameOver(); } catch (e2) { this.ui.show('screen-over'); }
+    }
+  }
+
+  // Lowers the resolution while frames are slow (weak phones, no graphics card).
+  // If a step down does not make frames faster, the slowness comes from somewhere
+  // else (e.g. a 30 fps battery saver), so the step is undone and the check stops.
+  watchPerf(raw) {
+    const q = this.q;
+    if (q.locked || this.frozen || document.hidden) return;
+    if (raw > 0.25) { q.t = 0; q.n = 0; return; } // tab switch or one long hitch
+    q.t += raw;
+    q.n++;
+    if (q.t < 1) return;
+    const avg = q.t / q.n;
+    q.t = 0;
+    q.n = 0;
+    if (q.warm < 2) { q.warm++; return; } // skip the loading seconds
+    if (q.trial) {
+      const helped = avg < q.trial.avg * 0.9;
+      const back = q.trial.ratio;
+      q.trial = null;
+      if (!helped) { this.setResolution(back); q.locked = true; return; }
+    }
+    q.slow = avg > 1 / 45 ? q.slow + 1 : 0;
+    if (q.slow >= 2 && q.ratio > q.min + 0.01) {
+      q.slow = 0;
+      q.trial = { avg, ratio: q.ratio };
+      this.setResolution(Math.max(q.min, q.ratio * 0.8));
+    }
+  }
+
+  setResolution(r) {
+    this.q.ratio = r;
+    this.renderer.setPixelRatio(r);
   }
 
   update(dt) {
@@ -571,7 +639,6 @@ class Game {
     const s = this.shake * 0.35;
     this.camera.position.set(this.camPos.x + (Math.random() - 0.5) * s, this.camPos.y + (Math.random() - 0.5) * s, this.camPos.z);
     this.camera.lookAt(this.camLook);
-    this.ui.updateFloating();
     this.renderer.render(this.scene, this.camera);
   }
 

@@ -43,13 +43,73 @@ class StartHouse {
   }
 }
 
+// Merges placed shapes (GeoBuilder geometries: position, normal, colour) into ONE
+// geometry. Phones are slow at drawing many separate objects, so each stretch of
+// street (and the whole sky of clouds) is drawn as a single object.
+function mergePlaced(parts) {
+  let n = 0;
+  for (const p of parts) n += p.geom.attributes.position.count;
+  const pos = new Float32Array(n * 3);
+  const nor = new Float32Array(n * 3);
+  const col = new Float32Array(n * 3);
+  const nm = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+  let o = 0;
+  for (const p of parts) {
+    nm.getNormalMatrix(p.matrix);
+    const P = p.geom.attributes.position, N = p.geom.attributes.normal, C = p.geom.attributes.color;
+    for (let i = 0; i < P.count; i++, o += 3) {
+      v.fromBufferAttribute(P, i).applyMatrix4(p.matrix);
+      pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
+      v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
+      nor[o] = v.x; nor[o + 1] = v.y; nor[o + 2] = v.z;
+      col[o] = C.getX(i); col[o + 1] = C.getY(i); col[o + 2] = C.getZ(i);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+
+// One stretch of street for one side (s = -1 left, +1 right): a row of 5-6
+// apartment blocks, with trees, lamps and street things in front of them.
+function buildPiece(parts, s) {
+  const items = [];
+  const face = s < 0 ? Math.PI / 2 : -Math.PI / 2;
+  let len = 0;
+  const count = chance(0.5) ? 6 : 5;
+  for (let i = 0; i < count; i++) {
+    const b = pick(parts.buildings);
+    items.push([b.geom, s * 12, len + b.W / 2, face]);
+    len += b.W;
+  }
+  for (let t = rand(1, 7); t < len - 1; t += rand(9, 15)) items.push([pick(parts.trees), s * 5.9, t, rand(0, 6.28)]);
+  for (let t = rand(2, 14); t < len - 1; t += 26) items.push([parts.lamp, s * 4.45, t, s < 0 ? 0 : Math.PI]);
+  for (let t = rand(3, 12); t < len - 2.5; t += rand(12, 24)) {
+    const r = Math.random();
+    if (r < 0.4) items.push([pick(parts.scooters), s * 5.0, t + 0.5, rand(-0.3, 0.3)]);
+    else if (r < 0.65) items.push([parts.bin, s * 4.75, t + 0.4, face]);
+    else if (r < 0.88) items.push([parts.bench, s * 6.6, t + 0.8, face]);
+    else items.push([parts.kiosk, s * 5.6, t + 1.0, face]);
+  }
+  // The mesh sits at the middle of the stretch: a point t along it is at local z = len/2 - t.
+  const list = items.map(([geom, x, t, ry]) => ({ geom, matrix: new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, len / 2 - t) }));
+  return { geom: mergePlaced(list), len };
+}
+
+const PIECES_PER_SIDE = 5;
+
 export class World {
   constructor(scene, renderer) {
     this.scene = scene;
-    this.items = [];
+    this.renderer = renderer;
+    this.pieces = [];
     this.makeSky();
     this.makeGround(renderer);
-    this.variants = {
+    const parts = {
       buildings: Array.from({ length: 14 }, () => M.buildBuilding()),
       trees: [M.buildTree(), M.buildTree(), M.buildTree()],
       lamp: M.buildLamp(),
@@ -58,71 +118,58 @@ export class World {
       bench: M.buildBench(),
       kiosk: buildKiosk(),
     };
+    // Ready-made stretches of street for each side; the street is a random row of them.
+    this.kinds = { L: [], R: [] };
+    for (let i = 0; i < PIECES_PER_SIDE; i++) {
+      this.kinds.L.push(buildPiece(parts, -1));
+      this.kinds.R.push(buildPiece(parts, 1));
+    }
+    // Send every stretch to the graphics card during the first frame (drawn once,
+    // out of sight), so none of them causes a hiccup when it first comes into view.
+    this.warmup = [...this.kinds.L, ...this.kinds.R].map((k) => {
+      const m = new THREE.Mesh(k.geom, M.sceneryMat);
+      m.position.set(0, -60, 900);
+      m.frustumCulled = false;
+      scene.add(m);
+      return m;
+    });
     this.house = new StartHouse(scene);
     this.reset();
   }
 
   reset() {
-    for (const it of this.items) this.scene.remove(it.mesh);
-    this.items = [];
-    this.next = { L: -40, R: -40, treeL: -4 + rand(0, 4), treeR: -2 + rand(0, 4), lampL: 2, lampR: 15, propL: 10, propR: 5 };
+    for (const p of this.pieces) this.scene.remove(p.mesh);
+    this.pieces = [];
+    this.next = { L: -40, R: -40 };
     this.house.reset();
     this.fill(0);
-  }
-
-  addItem(geom, x, z0, len, rotY = 0) {
-    const mesh = new THREE.Mesh(geom, M.sceneryMat);
-    mesh.rotation.y = rotY;
-    mesh.position.x = x;
-    this.scene.add(mesh);
-    this.items.push({ mesh, z0, len });
-    return mesh;
   }
 
   fill(dist) {
     const ahead = dist + CONFIG.DECOR_AHEAD;
     for (const side of ['L', 'R']) {
-      const s = side === 'L' ? -1 : 1;
       while (this.next[side] < ahead) {
-        const v = pick(this.variants.buildings);
-        this.addItem(v.geom, s * 12, this.next[side], v.W, s < 0 ? Math.PI / 2 : -Math.PI / 2);
-        this.next[side] += v.W;
-      }
-      const tk = 'tree' + side;
-      while (this.next[tk] < ahead) {
-        this.addItem(pick(this.variants.trees), s * 5.9, this.next[tk], 0, rand(0, 6.28));
-        this.next[tk] += rand(9, 15);
-      }
-      const lk = 'lamp' + side;
-      while (this.next[lk] < ahead) {
-        this.addItem(this.variants.lamp, s * 4.45, this.next[lk], 0, s < 0 ? 0 : Math.PI);
-        this.next[lk] += 26;
-      }
-      const pk = 'prop' + side;
-      while (this.next[pk] < ahead) {
-        const z0 = this.next[pk];
-        const r = Math.random();
-        if (r < 0.4) this.addItem(pick(this.variants.scooters), s * 5.0, z0, 1, rand(-0.3, 0.3));
-        else if (r < 0.65) this.addItem(this.variants.bin, s * 4.75, z0, 0.8, s < 0 ? Math.PI / 2 : -Math.PI / 2);
-        else if (r < 0.88) this.addItem(this.variants.bench, s * 6.6, z0, 1.6, s < 0 ? Math.PI / 2 : -Math.PI / 2);
-        else this.addItem(this.variants.kiosk, s * 5.6, z0, 2.0, s < 0 ? Math.PI / 2 : -Math.PI / 2);
-        this.next[pk] += rand(12, 24);
+        const k = pick(this.kinds[side]);
+        const mesh = new THREE.Mesh(k.geom, M.sceneryMat);
+        this.scene.add(mesh);
+        this.pieces.push({ mesh, z0: this.next[side], len: k.len });
+        this.next[side] += k.len;
       }
     }
   }
 
   update(dist, dt) {
-    this.fill(dist);
-    const keep = [];
-    for (const it of this.items) {
-      if (it.z0 + it.len < dist - CONFIG.DECOR_BEHIND) {
-        this.scene.remove(it.mesh);
-        continue;
-      }
-      it.mesh.position.z = dist - (it.z0 + it.len / 2);
-      keep.push(it);
+    if (this.warmup && this.renderer.info.render.frame > 0) {
+      for (const m of this.warmup) this.scene.remove(m);
+      this.warmup = null;
     }
-    this.items = keep;
+    this.fill(dist);
+    let gone = false;
+    for (const p of this.pieces) {
+      if (p.z0 + p.len < dist - CONFIG.DECOR_BEHIND) { this.scene.remove(p.mesh); p.gone = true; gone = true; }
+      else p.mesh.position.z = dist - (p.z0 + p.len / 2);
+    }
+    if (gone) this.pieces = this.pieces.filter((p) => !p.gone);
     this.roadTex.offset.y = (dist / this.roadTile) % 1;
     this.walkTex.offset.y = (dist / this.walkTile) % 1;
     this.house.update(dist, dt);
@@ -144,14 +191,17 @@ export class World {
     this.sky = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
     this.sky.renderOrder = -10;
     this.scene.add(this.sky);
+    const o = new THREE.Object3D();
+    const clouds = [];
     for (let i = 0; i < 18; i++) {
       const a = rand(0, Math.PI * 2), r = rand(300, 380);
-      const cl = new THREE.Mesh(M.buildCloud(), M.cloudMat);
-      cl.position.set(Math.cos(a) * r, rand(45, 120), Math.sin(a) * r);
-      cl.scale.setScalar(rand(6, 11));
-      cl.lookAt(0, cl.position.y, 0);
-      this.scene.add(cl);
+      o.position.set(Math.cos(a) * r, rand(45, 120), Math.sin(a) * r);
+      o.scale.setScalar(rand(6, 11));
+      o.lookAt(0, o.position.y, 0);
+      o.updateMatrix();
+      clouds.push({ geom: M.buildCloud(), matrix: o.matrix.clone() });
     }
+    this.scene.add(new THREE.Mesh(mergePlaced(clouds), M.cloudMat));
   }
 
   makeGround(renderer) {

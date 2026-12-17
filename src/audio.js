@@ -1,22 +1,12 @@
-// All sounds and music are generated in code with the Web Audio API (no files).
+// Sound effects generated in code with the Web Audio API (no files).
+// There is no background music on purpose: only effects (kick, coins, glass...).
 const safeGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
-
-// Melody in D "hijaz" (a Greek-sounding scale), semitones above D4. null = rest.
-const MELODY = [
-  7, 7, 5, 4, 5, 7, 8, 7,   5, 4, 1, 0, 1, 4, 5, null,
-  7, 7, 8, 10, 8, 7, 5, 7,  4, 5, 4, 1, 0, null, null, null,
-  12, 10, 8, 7, 8, 10, 12, null,  10, 8, 7, 5, 7, 8, 7, null,
-  5, 7, 8, 7, 5, 4, 1, 4,   5, 4, 1, 4, 0, null, null, null,
-];
-const BASS_ROOTS = [0, 0, -2, 0, -7, -2, -7, 0]; // D D C D G C G D
-const D4 = 293.66;
 
 export class Sound {
   constructor() {
     this.ctx = null;
     this.muted = safeGet('tg_muted') === '1';
-    this.musicOn = false;
   }
 
   unlock() {
@@ -30,9 +20,6 @@ export class Sound {
       this.sfx = c.createGain();
       this.sfx.gain.value = 0.75;
       this.sfx.connect(this.master);
-      this.mus = c.createGain();
-      this.mus.gain.value = 0.2;
-      this.mus.connect(this.master);
       const len = c.sampleRate;
       this.noise = c.createBuffer(1, len, c.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -150,90 +137,5 @@ export class Sound {
   bark(delay) {
     this.tone(560, 0.13, { type: 'sawtooth', vol: 0.16, slideTo: 250, delay, attack: 0.01 });
     this.noiseBurst(0.12, { vol: 0.22, freq: 950, q: 4, slideTo: 450, delay });
-  }
-
-  // ---------- music ----------
-  startMusic() {
-    if (!this.ctx || this.musicOn) return;
-    this.musicOn = true;
-    this.step = 0;
-    this.nextTime = this.ctx.currentTime + 0.1;
-    this.timer = setInterval(() => this.schedule(), 30);
-  }
-  stopMusic() {
-    this.musicOn = false;
-    clearInterval(this.timer);
-  }
-  schedule() {
-    if (!this.ctx) return;
-    const spb = 60 / 150 / 2; // eighth notes at 150 bpm
-    while (this.nextTime < this.ctx.currentTime + 0.15) {
-      this.playStep(this.step, this.nextTime);
-      this.nextTime += spb;
-      this.step = (this.step + 1) % MELODY.length;
-    }
-  }
-  playStep(i, t) {
-    const c = this.ctx;
-    const bar = Math.floor(i / 8);
-    const beat = i % 8;
-    const n = MELODY[i];
-    if (n !== null) this.pluck(D4 * Math.pow(2, n / 12), t);
-    if (beat % 2 === 0) {
-      const semis = BASS_ROOTS[bar] - 24 + (beat % 4 === 2 ? 7 : 0);
-      const o = c.createOscillator();
-      const g = c.createGain();
-      o.type = 'triangle';
-      o.frequency.value = D4 * Math.pow(2, semis / 12);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.5, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-      o.connect(g); g.connect(this.mus);
-      o.start(t); o.stop(t + 0.35);
-    }
-    if (beat === 0 || beat === 4) {
-      const o = c.createOscillator();
-      const g = c.createGain();
-      o.frequency.setValueAtTime(140, t);
-      o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
-      g.gain.setValueAtTime(0.6, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-      o.connect(g); g.connect(this.mus);
-      o.start(t); o.stop(t + 0.2);
-    }
-    if (beat % 2 === 1) {
-      const s = c.createBufferSource();
-      s.buffer = this.noise;
-      const f = c.createBiquadFilter();
-      f.type = 'highpass';
-      f.frequency.value = 6500;
-      const g = c.createGain();
-      g.gain.setValueAtTime(0.18, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
-      s.connect(f); f.connect(g); g.connect(this.mus);
-      s.start(t, Math.random() * 0.5); s.stop(t + 0.06);
-    }
-  }
-  pluck(f, t) {
-    const c = this.ctx;
-    const g = c.createGain();
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(3200, t);
-    lp.frequency.exponentialRampToValueAtTime(700, t + 0.2);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.22, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    for (const det of [-6, 6]) {
-      const o = c.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = f;
-      o.detune.value = det;
-      o.connect(lp);
-      o.start(t);
-      o.stop(t + 0.28);
-    }
-    lp.connect(g);
-    g.connect(this.mus);
   }
 }

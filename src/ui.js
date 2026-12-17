@@ -9,7 +9,6 @@ export class UI {
     this.g = game;
     this.$ = (id) => document.getElementById(id);
     this.fx = this.$('fx-layer');
-    this.floating = [];
     this.last = {};
     this._v = new THREE.Vector3();
     this.pwEls = {};
@@ -76,16 +75,6 @@ export class UI {
     this._bannerT = setTimeout(() => el.classList.add('hidden'), ms);
   }
 
-  // Speech bubble that follows a 3D point.
-  bubble(text, getPos, dur = 1.6, cls = '') {
-    const el = document.createElement('div');
-    el.className = 'bubble ' + cls;
-    el.textContent = text;
-    el.style.visibility = 'hidden';
-    this.fx.appendChild(el);
-    this.floating.push({ el, getPos, until: performance.now() + dur * 1000 });
-  }
-
   // Floating "+50" style text at a 3D point.
   popup(text, pos, cls = '') {
     const el = document.createElement('div');
@@ -106,22 +95,9 @@ export class UI {
     return { x: (this._v.x + 1) / 2 * innerWidth, y: (1 - this._v.y) / 2 * innerHeight };
   }
 
+  // Remove the floating texts still on screen (new run, skipped intro).
   clearFloating() {
-    for (const f of this.floating) f.el.remove();
-    this.floating = [];
-  }
-
-  updateFloating() {
-    if (!this.floating.length) return;
-    const now = performance.now();
-    this.floating = this.floating.filter((f) => {
-      if (now > f.until) { f.el.remove(); return false; }
-      const s = this.project(f.getPos());
-      if (!s) { f.el.style.visibility = 'hidden'; return true; }
-      f.el.style.visibility = 'visible';
-      f.el.style.transform = `translate(${s.x}px, ${s.y - 6}px) translate(-50%, -100%)`;
-      return true;
-    });
+    this.fx.replaceChildren();
   }
 
   renderScores(listId, statusId, res, myId, status = '') {

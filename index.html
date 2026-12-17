@@ -29,6 +29,7 @@
       var ld = document.getElementById('loading');
       if (ld && !window.__started) ld.textContent = 'Κάτι πήγε στραβά. Δοκίμασε να ανανεώσεις τη σελίδα.';
     }
+    window.__report = report;
     window.addEventListener('error', function (e) { report('ERROR: ' + e.message + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')); });
     window.addEventListener('unhandledrejection', function (e) { report('PROMISE: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)); });
   })();
@@ -55,7 +56,7 @@
 </div>
 
 <div id="banner" class="hidden"></div>
-<button id="btn-mute" class="round-btn" aria-label="Ήχος">♪</button>
+<button id="btn-mute" class="round-btn" aria-label="Ήχος"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path class="waves" d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path class="cross" d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
 <button id="btn-skip" class="btn small hidden">Παράλειψη ›</button>
 
 <section id="screen-name" class="screen dim hidden">
@@ -80,8 +81,8 @@
     <button id="btn-scores" class="btn">Βαθμολογίες</button>
     <div class="best">Το ρεκόρ σου: <b id="menu-best">0</b></div>
     <div class="controls-hint">
-      <div><b>Υπολογιστής:</b> ← → λωρίδα · ↑ άλμα · ↓ κύλισμα · Space κλωτσιά</div>
-      <div><b>Κινητό:</b> σύρε ← → ↑ ↓ · άγγιξε για κλωτσιά</div>
+      <div class="hint-pc"><b>Υπολογιστής:</b> ← → λωρίδα · ↑ άλμα · ↓ κύλισμα · Space κλωτσιά</div>
+      <div class="hint-touch">Σύρε ← → για λωρίδα, ↑ για άλμα, ↓ για κύλισμα · άγγιξε για κλωτσιά</div>
     </div>
   </div>
 </section>

@@ -1,9 +1,7 @@
 import * as THREE from '../lib/three.module.min.js';
 import { CONFIG } from './config.js';
 import { Grandma, Dog } from './characters.js';
-import { GeoBuilder, damp, rand, pick, makeShadow, canvasTexture } from './util.js';
-
-const GRANNY_LINES = ['Στάσου, ρε!', 'Το τζάμι μου!', 'Θα σε πιάσω!', 'Έλα δω, μπαγάσα!', 'Θα το πω στη μάνα σου!'];
+import { GeoBuilder, damp, rand, makeShadow, canvasTexture } from './util.js';
 
 function buildSlipper() {
   const b = new GeoBuilder();
@@ -36,7 +34,6 @@ export class Chaser {
     this.warn.rotation.x = -Math.PI / 2;
     this.warn.visible = false;
     game.scene.add(this.warn);
-    this._v = new THREE.Vector3();
     this.reset();
   }
 
@@ -61,11 +58,6 @@ export class Chaser {
     this.dog.root.visible = v;
     this.gShadow.visible = v;
     this.dShadow.visible = v;
-  }
-
-  headPos(which = 'grandma') {
-    const c = which === 'dog' ? this.dog : this.grandma;
-    return c.headTop.getWorldPosition(this._v);
   }
 
   // Intro: grandma and dog appear in the broken window.
@@ -135,12 +127,12 @@ export class Chaser {
     this.gShadow.position.set(gx, 0.02, gz);
     this.dShadow.position.set(dx, 0.02, dz);
 
+    // now and then the dog barks while it is close (sound only, no speech bubbles)
     if (vis) {
       this.talkT -= dt;
       if (this.talkT <= 0) {
         this.talkT = rand(3.5, 6);
-        if (Math.random() < 0.65) g.ui.bubble(pick(GRANNY_LINES), () => this.headPos('grandma'), 1.6);
-        else { g.ui.bubble('Γαβ! Γαβ!', () => this.headPos('dog'), 1.1, 'small'); this.dog.bark(); g.sound.play('bark'); }
+        if (Math.random() < 0.4) { this.dog.bark(); g.sound.play('bark'); }
       }
     }
     this.updateSlipper(dt);
@@ -160,7 +152,6 @@ export class Chaser {
         s.x = CONFIG.LANES[s.lane];
         g.ui.warn(true);
         g.sound.play('whistle');
-        if (this.dist < 10) g.ui.bubble('Πάρ\' την!', () => this.headPos('grandma'), 1.2);
       }
     } else if (s.state === 'warn') {
       s.t += dt;

@@ -18,17 +18,6 @@ html, body {
 
 /* ---------- floating texts ---------- */
 #fx-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
-.bubble {
-  position: absolute; left: 0; top: 0; transform: translate(-50%, -100%);
-  background: #fff; color: var(--ink); font-weight: 800; font-size: clamp(13px, 2.4vmin, 20px);
-  padding: .35em .8em; border-radius: 1em; border: 3px solid var(--ink); white-space: nowrap;
-  box-shadow: 0 3px 0 rgba(0,0,0,.25);
-}
-.bubble::after {
-  content: ""; position: absolute; left: 50%; bottom: -11px; margin-left: -8px;
-  border: 8px solid transparent; border-top-color: var(--ink); border-bottom: 0;
-}
-.bubble.small { font-size: clamp(11px, 2vmin, 16px); }
 .popup {
   position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
   font-weight: 900; font-size: clamp(16px, 3vmin, 26px); color: var(--yellow); white-space: nowrap;
@@ -114,7 +103,10 @@ html, body {
 }
 .round-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 #btn-mute { position: fixed; z-index: 20; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); font-size: 20px; }
-#btn-mute.muted { opacity: .5; text-decoration: line-through; }
+#btn-mute svg { width: 24px; height: 24px; display: block; }
+#btn-mute .cross, #btn-mute.muted .waves { display: none; }
+#btn-mute.muted .cross { display: inline; }
+#btn-mute.muted { opacity: .6; }
 
 #banner {
   position: fixed; z-index: 7; left: 50%; top: 30%; transform: translate(-50%, -50%) rotate(-4deg);
@@ -171,6 +163,9 @@ html, body {
 .char-btn.active { background: #8fe388; }
 .best { color: #fff; font-weight: 800; text-shadow: 0 2px 0 rgba(0,0,0,.45); }
 .controls-hint { margin-top: 6px; color: #fff; font-size: 13px; line-height: 1.5; text-shadow: 0 1px 0 rgba(0,0,0,.6); }
+/* each device shows only its own controls */
+.hint-touch { display: none; }
+@media (pointer: coarse) { .hint-pc { display: none; } .hint-touch { display: block; } }
 /* the menu sits on the left (landscape) or at the top (portrait), so the kid juggling the ball stays visible */
 #screen-menu > .menu-box { margin: auto auto auto max(3vw, 8px); }
 @media (max-aspect-ratio: 9/10) {
