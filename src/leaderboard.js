@@ -23,7 +23,9 @@ export const profile = {
   set char(v) { set('tg_char', v); },
 };
 
-export const isOnline = () => !!CONFIG.FIREBASE_DB_URL;
+// Test pages (?test=...) keep scores on the device, unless &online is added.
+const testOnly = /[?&]test\b/.test(location.search) && !/[?&]online\b/.test(location.search);
+export const isOnline = () => !!CONFIG.FIREBASE_DB_URL && !testOnly;
 const base = () => CONFIG.FIREBASE_DB_URL.replace(/\/+$/, '');
 
 export function cleanName(s) {
