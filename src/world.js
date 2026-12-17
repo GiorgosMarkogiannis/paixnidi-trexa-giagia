@@ -105,7 +105,6 @@ const PIECES_PER_SIDE = 5;
 export class World {
   constructor(scene, renderer) {
     this.scene = scene;
-    this.renderer = renderer;
     this.pieces = [];
     this.makeSky();
     this.makeGround(renderer);
@@ -158,11 +157,14 @@ export class World {
     }
   }
 
+  // Called right after a frame is drawn: the warm-up copies are needed only once.
+  endWarmup() {
+    if (!this.warmup) return;
+    for (const m of this.warmup) this.scene.remove(m);
+    this.warmup = null;
+  }
+
   update(dist, dt) {
-    if (this.warmup && this.renderer.info.render.frame > 0) {
-      for (const m of this.warmup) this.scene.remove(m);
-      this.warmup = null;
-    }
     this.fill(dist);
     let gone = false;
     for (const p of this.pieces) {

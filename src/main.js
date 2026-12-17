@@ -640,6 +640,7 @@ class Game {
     this.camera.position.set(this.camPos.x + (Math.random() - 0.5) * s, this.camPos.y + (Math.random() - 0.5) * s, this.camPos.z);
     this.camera.lookAt(this.camLook);
     this.renderer.render(this.scene, this.camera);
+    this.world.endWarmup();
   }
 
   /* ---------------- test helpers (?test=...) ---------------- */
